@@ -150,7 +150,7 @@ function ProfilePopup({ user, onClose }: { user: User; onClose: () => void }) {
 function UpcomingCard({ event, isAuthenticated }: { event: Event; isAuthenticated: boolean }) {
   const isClickable = !event.isBooked && !event.isTicketingClosed;
   const href = !isAuthenticated
-    ? "/login"
+    ? `/events/${event.id}/ticket`
     : event.isAllowed
     ? `/events/${event.id}/welcome`
     : `/waitlist?event=${event.id}`;
@@ -160,7 +160,7 @@ function UpcomingCard({ event, isAuthenticated }: { event: Event; isAuthenticate
     : event.isTicketingClosed
     ? "Sold Out"
     : !isAuthenticated
-    ? "Login to book"
+    ? "Buy ticket"
     : event.isAllowed
     ? "Buy ticket"
     : "Register";

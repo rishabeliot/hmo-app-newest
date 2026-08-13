@@ -6,6 +6,7 @@ import Script from "next/script";
 import { useToast, Toast } from "@/app/components/Toast";
 import { TERMS_AND_CONDITIONS } from "@/lib/terms";
 import { track } from "@/lib/analytics";
+import AuthBottomSheet from "@/app/components/AuthBottomSheet";
 
 interface EventData {
   id: string;
@@ -17,6 +18,7 @@ interface EventData {
   isTicketingClosed: boolean;
   isAllowed: boolean;
   ticketPrice: number | null;
+  defaultTicketPrice: number | null;
   checkoutImageUrl: string | null;
   pricingInfo: string | null;
   mapsUrl: string | null;
@@ -202,17 +204,26 @@ export default function TicketPage() {
   const [showTerms, setShowTerms] = useState(false);
   const [paying, setPaying] = useState(false);
   const [showPricingInfo, setShowPricingInfo] = useState(false);
+  const [authState, setAuthState] = useState<"loading" | "authenticated" | "unauthenticated">("loading");
+  const [showAuthSheet, setShowAuthSheet] = useState(false);
   const { message, visible, showToast } = useToast();
 
+  async function fetchEvent() {
+    const data = await fetch("/api/events").then((r) => r.json());
+    const upcoming: EventData | null = data?.upcoming ?? null;
+    const past: EventData[] = data?.past ?? [];
+    const all: EventData[] = [upcoming, ...past].filter(Boolean) as EventData[];
+    return all.find((e) => e.id === id) ?? null;
+  }
+
   useEffect(() => {
-    fetch("/api/events")
-      .then((r) => r.json())
-      .then((data) => {
-        const upcoming: EventData | null = data?.upcoming ?? null;
-        const past: EventData[] = data?.past ?? [];
-        const all: EventData[] = [upcoming, ...past].filter(Boolean) as EventData[];
-        const found = all.find((e) => e.id === id) ?? null;
+    Promise.all([
+      fetchEvent(),
+      fetch("/api/auth/me").then((r) => r.ok ? "authenticated" as const : "unauthenticated" as const).catch(() => "unauthenticated" as const),
+    ])
+      .then(([found, auth]) => {
         setEvent(found);
+        setAuthState(auth);
         if (found) {
           track("checkout_viewed", {
             event_id: found.id,
@@ -221,13 +232,29 @@ export default function TicketPage() {
           });
         }
       })
-      .catch(() => {})
+      .catch(() => setAuthState("unauthenticated"))
       .finally(() => setLoading(false));
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id]);
+
+  async function handleAuthSuccess(isNewUser: boolean, email: string) {
+    if (isNewUser) {
+      router.push(`/complete-profile?email=${encodeURIComponent(email)}&redirect=/events/${id}/ticket`);
+      return;
+    }
+    setShowAuthSheet(false);
+    const updated = await fetchEvent();
+    setEvent(updated);
+    setAuthState("authenticated");
+  }
 
   async function handlePay() {
     if (!accepted) {
       showToast("Please accept terms & conditions");
+      return;
+    }
+    if (authState !== "authenticated") {
+      setShowAuthSheet(true);
       return;
     }
     if (!event) return;
@@ -304,7 +331,8 @@ export default function TicketPage() {
     }
   }
 
-  const ticketPriceDisplay = event?.ticketPrice ? `₹${event.ticketPrice / 100}` : "—";
+  const displayPrice = event?.ticketPrice ?? event?.defaultTicketPrice ?? null;
+  const ticketPriceDisplay = displayPrice ? `₹${displayPrice / 100}` : "—";
   const dateDisplay = event?.eventDate ? formatDate(event.eventDate) : "—";
 
   return (
@@ -642,6 +670,11 @@ export default function TicketPage() {
       {showPricingInfo && event?.pricingInfo && (
         <PricingInfoModal content={event.pricingInfo} onClose={() => setShowPricingInfo(false)} />
       )}
+      <AuthBottomSheet
+        open={showAuthSheet}
+        onClose={() => setShowAuthSheet(false)}
+        onSuccess={handleAuthSuccess}
+      />
       <Toast message={message} visible={visible} />
     </>
   );
