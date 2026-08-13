@@ -118,7 +118,7 @@ function CompleteProfileForm() {
       body: JSON.stringify({
         name: data.name,
         phone_number: countryCode + data.phone_number,
-        date_of_birth: data.date_of_birth,
+        ...(data.date_of_birth ? { date_of_birth: data.date_of_birth } : {}),
         email,
       }),
     });
@@ -173,13 +173,29 @@ function CompleteProfileForm() {
           lineHeight: 0.9,
           paddingTop: "40px",
           paddingLeft: "38px",
-          marginBottom: "32px",
+          marginBottom: "16px",
         }}
       >
         Let&apos;s get
         <br />
         you in
       </h1>
+
+      <p
+        style={{
+          fontFamily: "var(--font-dm-sans)",
+          fontSize: "13px",
+          fontWeight: 300,
+          color: "rgba(255,255,255,0.5)",
+          paddingLeft: "38px",
+          marginTop: 0,
+          marginBottom: "16px",
+          lineHeight: 1.5,
+          whiteSpace: "nowrap",
+        }}
+      >
+        Just for your booking details. No spam, ever.
+      </p>
 
       {/* Form */}
       <form
@@ -193,7 +209,7 @@ function CompleteProfileForm() {
       >
         {/* Full Name */}
         <div>
-          <label style={labelStyle}>Full Name</label>
+          <label style={labelStyle}>Full Name <span style={{ color: "#ff6b6b" }}>*</span></label>
           <input
             type="text"
             autoCapitalize="words"
@@ -210,7 +226,7 @@ function CompleteProfileForm() {
 
         {/* Mobile Number */}
         <div>
-          <label style={labelStyle}>Mobile Number</label>
+          <label style={labelStyle}>Mobile Number <span style={{ color: "#ff6b6b" }}>*</span></label>
           <div
             style={{
               ...inputStyle,
@@ -330,11 +346,8 @@ function CompleteProfileForm() {
             type="date"
             max={maxDob}
             style={{ ...inputStyle, colorScheme: "dark" }}
-            {...register("date_of_birth", {
-              required: "Date of birth is required",
-            })}
+            {...register("date_of_birth")}
           />
-          {errors.date_of_birth && <p style={errorStyle}>{errors.date_of_birth.message}</p>}
         </div>
 
         {/* Arrow CTA — inline, right-aligned below DOB */}
