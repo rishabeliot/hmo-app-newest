@@ -580,6 +580,7 @@ function ScannerTab() {
   const [manualId, setManualId] = useState("");
   const [cameraError, setCameraError] = useState("");
   const mountedRef = useRef(true);
+  const processingRef = useRef(false);
 
   useEffect(() => {
     mountedRef.current = true;
@@ -593,9 +594,13 @@ function ScannerTab() {
         { facingMode: "environment" },
         { fps: 10, qrbox: 250 },
         (decodedText: string) => {
+          if (processingRef.current) return;
           try {
             const parts = decodedText.split(".");
-            const payload = JSON.parse(atob(parts[1].replace(/-/g, "+").replace(/_/g, "/")));
+            const b64 = parts[1].replace(/-/g, "+").replace(/_/g, "/");
+            const padded = b64 + "=".repeat((4 - b64.length % 4) % 4);
+            const payload = JSON.parse(atob(padded));
+            processingRef.current = true;
             admitTicket(payload.ticket_id);
           } catch {
             if (!mountedRef.current) return;
@@ -630,12 +635,12 @@ function ScannerTab() {
         setScanState("error");
         setMessage(data.error ?? "Failed to admit");
       }
-      setTimeout(() => { if (mountedRef.current) { setScanState("idle"); setMessage(""); } }, 2500);
+      setTimeout(() => { if (mountedRef.current) { setScanState("idle"); setMessage(""); processingRef.current = false; } }, 2500);
     } catch {
       if (!mountedRef.current) return;
       setScanState("error");
       setMessage("Network error");
-      setTimeout(() => { if (mountedRef.current) { setScanState("idle"); setMessage(""); } }, 3000);
+      setTimeout(() => { if (mountedRef.current) { setScanState("idle"); setMessage(""); processingRef.current = false; } }, 3000);
     }
   }
 
