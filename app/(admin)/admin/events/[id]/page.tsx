@@ -719,6 +719,21 @@ export default function AdminEventDetailPage() {
   const [closingTicketing, setClosingTicketing] = useState(false);
   const [togglingWaitlist, setTogglingWaitlist] = useState(false);
 
+  const [adminEmail, setAdminEmail] = useState("");
+  const [scanMode, setScanMode] = useState(false);
+  const [showExitModal, setShowExitModal] = useState(false);
+  const [exitOtpStep, setExitOtpStep] = useState<"send" | "verify">("send");
+  const [exitOtp, setExitOtp] = useState("");
+  const [exitOtpError, setExitOtpError] = useState("");
+  const [sendingExitOtp, setSendingExitOtp] = useState(false);
+  const [verifyingExitOtp, setVerifyingExitOtp] = useState(false);
+
+  useEffect(() => {
+    fetch("/api/auth/me")
+      .then((r) => r.json())
+      .then((d) => { if (d.email) setAdminEmail(d.email); });
+  }, []);
+
   useEffect(() => {
     fetch(`/api/admin/events/${eventId}`)
       .then((r) => r.json())
@@ -732,6 +747,49 @@ export default function AdminEventDetailPage() {
       })
       .catch(() => setStatsError(true));
   }, [eventId]);
+
+  function maskEmail(email: string) {
+    const [local, domain] = email.split("@");
+    return local.slice(0, 2) + "***@" + domain;
+  }
+
+  async function handleSendExitOtp() {
+    setSendingExitOtp(true);
+    setExitOtpError("");
+    await fetch("/api/auth/send-otp", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email: adminEmail }),
+    });
+    setExitOtpStep("verify");
+    setSendingExitOtp(false);
+  }
+
+  async function handleVerifyExitOtp() {
+    setVerifyingExitOtp(true);
+    setExitOtpError("");
+    const res = await fetch("/api/auth/verify-otp", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email: adminEmail, otp: exitOtp }),
+    });
+    if (res.ok) {
+      setScanMode(false);
+      setShowExitModal(false);
+      setExitOtpStep("send");
+      setExitOtp("");
+    } else {
+      setExitOtpError("Invalid OTP. Try again.");
+    }
+    setVerifyingExitOtp(false);
+  }
+
+  function closeExitModal() {
+    setShowExitModal(false);
+    setExitOtpStep("send");
+    setExitOtp("");
+    setExitOtpError("");
+  }
 
   async function handleCloseTicketing() {
     if (!confirm("Close ticketing for this event? This cannot be undone.")) return;
@@ -814,6 +872,23 @@ export default function AdminEventDetailPage() {
               </p>
             </div>
             <div style={{ display: "flex", gap: "8px", flexShrink: 0 }}>
+              <button
+                onClick={() => scanMode ? setShowExitModal(true) : setScanMode(true)}
+                className="glass"
+                style={{
+                  borderRadius: "99px",
+                  padding: "8px 14px",
+                  fontSize: "13px",
+                  fontFamily: "var(--font-dm-sans)",
+                  cursor: "pointer",
+                  color: scanMode ? "#facc15" : "rgba(255,255,255,0.7)",
+                  background: "transparent",
+                  border: scanMode ? "1px solid rgba(250,204,21,0.4)" : "1px solid rgba(255,255,255,0.15)",
+                  whiteSpace: "nowrap",
+                }}
+              >
+                {scanMode ? "Scan Mode: ON" : "Scan Mode"}
+              </button>
               <button
                 onClick={handleToggleWaitlisting}
                 disabled={togglingWaitlist}
@@ -898,24 +973,24 @@ export default function AdminEventDetailPage() {
               className="glass"
               style={{ flex: 1, borderRadius: "12px", padding: "16px" }}
             >
-              <p style={{ margin: "0 0 4px 0", color: "rgba(255,255,255,0.5)", fontSize: "12px", fontFamily: "var(--font-dm-sans)" }}>Booked</p>
-              <p style={{ margin: 0, color: "#fff", fontSize: "28px", fontFamily: "var(--font-jersey)", lineHeight: 1 }}>{stats.total_booked}</p>
+              <p style={{ margin: "0 0 4px 0", color: "rgba(255,255,255,0.5)", fontSize: "12px", fontFamily: "var(--font-dm-sans)" }}>{scanMode ? "***" : "Booked"}</p>
+              <p style={{ margin: 0, color: "#fff", fontSize: "28px", fontFamily: "var(--font-jersey)", lineHeight: 1 }}>{scanMode ? "***" : stats.total_booked}</p>
             </div>
 
             <div
               className="glass"
               style={{ flex: 2, borderRadius: "12px", padding: "16px" }}
             >
-              <p style={{ margin: "0 0 4px 0", color: "rgba(255,255,255,0.5)", fontSize: "12px", fontFamily: "var(--font-dm-sans)" }}>Revenue</p>
+              <p style={{ margin: "0 0 4px 0", color: "rgba(255,255,255,0.5)", fontSize: "12px", fontFamily: "var(--font-dm-sans)" }}>{scanMode ? "***" : "Revenue"}</p>
               <p style={{ margin: "0 0 6px 0", color: "#fff", fontSize: "28px", fontFamily: "var(--font-jersey)", lineHeight: 1 }}>
-                ₹{(stats.total_revenue / 100).toLocaleString("en-IN")}
+                {scanMode ? "***" : `₹${(stats.total_revenue / 100).toLocaleString("en-IN")}`}
               </p>
               <div style={{ display: "flex", gap: "12px" }}>
                 <span style={{ color: "rgba(255,255,255,0.5)", fontSize: "12px", fontFamily: "var(--font-dm-sans)" }}>
-                  Razorpay ₹{(stats.revenue_razorpay / 100).toLocaleString("en-IN")}
+                  Razorpay {scanMode ? "***" : `₹${(stats.revenue_razorpay / 100).toLocaleString("en-IN")}`}
                 </span>
                 <span style={{ color: "rgba(255,255,255,0.5)", fontSize: "12px", fontFamily: "var(--font-dm-sans)" }}>
-                  Cash ₹{(stats.revenue_cash / 100).toLocaleString("en-IN")}
+                  Cash {scanMode ? "***" : `₹${(stats.revenue_cash / 100).toLocaleString("en-IN")}`}
                 </span>
               </div>
             </div>
@@ -924,8 +999,8 @@ export default function AdminEventDetailPage() {
               className="glass"
               style={{ flex: 1, borderRadius: "12px", padding: "16px" }}
             >
-              <p style={{ margin: "0 0 4px 0", color: "rgba(255,255,255,0.5)", fontSize: "12px", fontFamily: "var(--font-dm-sans)" }}>Allowlisted</p>
-              <p style={{ margin: 0, color: "#fff", fontSize: "28px", fontFamily: "var(--font-jersey)", lineHeight: 1 }}>{stats.total_allowlist}</p>
+              <p style={{ margin: "0 0 4px 0", color: "rgba(255,255,255,0.5)", fontSize: "12px", fontFamily: "var(--font-dm-sans)" }}>{scanMode ? "***" : "Allowlisted"}</p>
+              <p style={{ margin: 0, color: "#fff", fontSize: "28px", fontFamily: "var(--font-jersey)", lineHeight: 1 }}>{scanMode ? "***" : stats.total_allowlist}</p>
             </div>
           </>
         )}
@@ -967,6 +1042,138 @@ export default function AdminEventDetailPage() {
       {activeTab === "attendees" && <AttendeesTab eventId={eventId} />}
       {activeTab === "waitlist" && <WaitlistTab eventId={eventId} />}
       {activeTab === "scanner" && <ScannerTab />}
+
+      {showExitModal && (
+        <div
+          style={{
+            position: "fixed",
+            inset: 0,
+            background: "rgba(0,0,0,0.85)",
+            zIndex: 50,
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            padding: "20px",
+          }}
+        >
+          <div
+            className="glass"
+            style={{
+              borderRadius: "16px",
+              padding: "24px",
+              width: "100%",
+              maxWidth: "320px",
+            }}
+          >
+            <h2 style={{ fontFamily: "var(--font-jersey)", fontSize: "22px", color: "#fff", margin: "0 0 16px 0" }}>
+              Exit Scan Mode
+            </h2>
+
+            {exitOtpStep === "send" ? (
+              <>
+                <p style={{ fontFamily: "var(--font-dm-sans)", fontSize: "14px", color: "rgba(255,255,255,0.6)", margin: "0 0 20px 0" }}>
+                  We&apos;ll send a verification code to<br />
+                  <span style={{ color: "#fff" }}>{adminEmail ? maskEmail(adminEmail) : "your email"}</span>
+                </p>
+                <div style={{ display: "flex", gap: "8px" }}>
+                  <button
+                    onClick={handleSendExitOtp}
+                    disabled={sendingExitOtp}
+                    style={{
+                      flex: 1,
+                      background: "#ffffff",
+                      color: "#000",
+                      border: "none",
+                      borderRadius: "8px",
+                      padding: "10px",
+                      fontSize: "14px",
+                      fontFamily: "var(--font-dm-sans)",
+                      fontWeight: 700,
+                      cursor: sendingExitOtp ? "not-allowed" : "pointer",
+                      opacity: sendingExitOtp ? 0.6 : 1,
+                    }}
+                  >
+                    {sendingExitOtp ? "Sending..." : "Send Code"}
+                  </button>
+                  <button
+                    onClick={closeExitModal}
+                    style={{
+                      background: "transparent",
+                      border: "1px solid rgba(255,255,255,0.15)",
+                      borderRadius: "8px",
+                      color: "rgba(255,255,255,0.6)",
+                      padding: "10px 16px",
+                      fontSize: "14px",
+                      fontFamily: "var(--font-dm-sans)",
+                      cursor: "pointer",
+                    }}
+                  >
+                    Cancel
+                  </button>
+                </div>
+              </>
+            ) : (
+              <>
+                <p style={{ fontFamily: "var(--font-dm-sans)", fontSize: "14px", color: "rgba(255,255,255,0.6)", margin: "0 0 12px 0" }}>
+                  Enter the 6-digit code sent to your email
+                </p>
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  maxLength={6}
+                  value={exitOtp}
+                  onChange={(e) => setExitOtp(e.target.value.replace(/\D/g, ""))}
+                  onKeyDown={(e) => e.key === "Enter" && handleVerifyExitOtp()}
+                  placeholder="000000"
+                  autoFocus
+                  style={{ ...inputStyle, marginBottom: "12px", letterSpacing: "4px", textAlign: "center" }}
+                />
+                {exitOtpError && (
+                  <p style={{ color: "#f87171", fontSize: "12px", fontFamily: "var(--font-dm-sans)", margin: "0 0 12px 0" }}>
+                    {exitOtpError}
+                  </p>
+                )}
+                <div style={{ display: "flex", gap: "8px" }}>
+                  <button
+                    onClick={handleVerifyExitOtp}
+                    disabled={verifyingExitOtp || exitOtp.length !== 6}
+                    style={{
+                      flex: 1,
+                      background: "#ffffff",
+                      color: "#000",
+                      border: "none",
+                      borderRadius: "8px",
+                      padding: "10px",
+                      fontSize: "14px",
+                      fontFamily: "var(--font-dm-sans)",
+                      fontWeight: 700,
+                      cursor: (verifyingExitOtp || exitOtp.length !== 6) ? "not-allowed" : "pointer",
+                      opacity: (verifyingExitOtp || exitOtp.length !== 6) ? 0.6 : 1,
+                    }}
+                  >
+                    {verifyingExitOtp ? "Verifying..." : "Verify & Exit"}
+                  </button>
+                  <button
+                    onClick={closeExitModal}
+                    style={{
+                      background: "transparent",
+                      border: "1px solid rgba(255,255,255,0.15)",
+                      borderRadius: "8px",
+                      color: "rgba(255,255,255,0.6)",
+                      padding: "10px 16px",
+                      fontSize: "14px",
+                      fontFamily: "var(--font-dm-sans)",
+                      cursor: "pointer",
+                    }}
+                  >
+                    Cancel
+                  </button>
+                </div>
+              </>
+            )}
+          </div>
+        </div>
+      )}
     </div>
   );
 }
