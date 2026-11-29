@@ -421,6 +421,7 @@ export default function TicketPage() {
               >
                 Hear Me Out
               </p>
+              {(loading || event?.venue) && (
               <p
                 style={{
                   margin: 0,
@@ -431,8 +432,9 @@ export default function TicketPage() {
                   lineHeight: 1.15,
                 }}
               >
-                at {loading ? "..." : (event?.venue ?? "Concept01")}
+                at {loading ? "..." : event?.venue}
               </p>
+              )}
             </div>
 
             {/* Divider */}
@@ -441,11 +443,14 @@ export default function TicketPage() {
             {/* Details grid */}
             <div style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
               {[
-                { label: "Location", value: loading ? "..." : (event?.location ?? "Koramangala"), href: !loading && event?.mapsUrl ? event.mapsUrl : undefined },
+                { label: "Location", value: loading ? "..." : event?.location, href: !loading && event?.mapsUrl ? event.mapsUrl : undefined },
                 { label: "Date", value: loading ? "..." : dateDisplay },
-                { label: "Time", value: loading ? "..." : (event?.timeDisplay ?? "4pm - 11pm") },
+                { label: "Time", value: loading ? "..." : event?.timeDisplay },
                 { label: "Ticket Price", value: loading ? "..." : ticketPriceDisplay },
-              ].map(({ label, value, href }) => (
+              ]
+                // Fields left empty in the admin are hidden rather than shown with a default.
+                .filter((row): row is { label: string; value: string; href: string | undefined } => !!row.value)
+                .map(({ label, value, href }) => (
                 <div key={label} style={{ display: "flex", alignItems: "baseline", gap: "8px" }}>
                   <span
                     style={{

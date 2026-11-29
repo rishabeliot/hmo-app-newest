@@ -5,7 +5,9 @@
   "scripts": {
     "dev": "tsx watch --env-file=../.env src/index.ts",
     "build": "tsup src/index.ts --format cjs --out-dir dist --no-splitting",
-    "start": "node dist/index.js"
+    "start": "node dist/index.js",
+    "test": "node --test --test-concurrency=1 --import tsx test/*.test.ts",
+    "typecheck": "tsc --noEmit -p ."
   },
   "dependencies": {
     "cors": "^2.8.5",

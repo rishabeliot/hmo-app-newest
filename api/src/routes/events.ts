@@ -1,12 +1,13 @@
 import { Router, Request, Response } from 'express';
 import { db, events as eventsTable, eventAllowlist } from '../../../lib/db';
-import { eq } from 'drizzle-orm';
+import { eq, ne } from 'drizzle-orm';
 import { optionalAuth } from '../middleware/auth';
 
 const router = Router();
 
 router.get('/', optionalAuth, async (req: Request, res: Response): Promise<void> => {
-  const allEvents = await db.select().from(eventsTable);
+  // Draft events are never shown to customers.
+  const allEvents = await db.select().from(eventsTable).where(ne(eventsTable.status, 'draft'));
 
   if (!req.user) {
     const eventsWithFlags = allEvents.map((event) => ({

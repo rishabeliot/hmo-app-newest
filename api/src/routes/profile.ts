@@ -17,7 +17,7 @@ router.get('/me', requireAuth, async (req: Request, res: Response): Promise<void
     name: user.name,
     phoneNumber: user.phoneNumber,
     dateOfBirth: user.dateOfBirth,
-    isAdmin: user.isAdmin,
+    isAdmin: user.platformRole === 'hmo_admin',
   });
 });
 

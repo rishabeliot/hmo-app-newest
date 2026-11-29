@@ -3,6 +3,7 @@ import QRCode from 'qrcode';
 import { db } from '../../../lib/db';
 import { tickets } from '../../../lib/db/schema';
 import { eq } from 'drizzle-orm';
+import { isUuid } from '../lib/http';
 
 // GET /qr-image/:token — public, serves QR PNG from raw JWT token
 export const qrImageRouter = Router();
@@ -30,7 +31,11 @@ qrImageRouter.get('/:token', async (req: Request, res: Response): Promise<void> 
 export const qrTicketRouter = Router();
 
 qrTicketRouter.get('/:ticket_id', async (req: Request, res: Response): Promise<void> => {
-  const { ticket_id } = req.params;
+  const ticket_id = req.params.ticket_id as string;
+  if (!isUuid(ticket_id)) {
+    res.status(404).json({ error: 'Ticket not found' });
+    return;
+  }
 
   const [ticket] = await db
     .select({ qrCodeToken: tickets.qrCodeToken })

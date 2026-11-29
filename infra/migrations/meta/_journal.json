@@ -5,8 +5,22 @@
     {
       "idx": 0,
       "version": "7",
-      "when": 1772888671045,
-      "tag": "0000_brave_klaw",
+      "when": 1795956326561,
+      "tag": "0000_baseline",
+      "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1795956466708,
+      "tag": "0001_staff_rbac_group_admission",
+      "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1795969866329,
+      "tag": "0002_event_ticketing_config",
       "breakpoints": true
     }
   ]

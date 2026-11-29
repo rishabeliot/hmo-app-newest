@@ -1,5 +1,5 @@
 {
-  "id": "5285620d-e2b5-4c59-b356-fbd210aae6e3",
+  "id": "1bb444ce-092c-4f6a-9624-0ab16c13f51d",
   "prevId": "00000000-0000-0000-0000-000000000000",
   "version": "7",
   "dialect": "postgresql",
@@ -19,6 +19,25 @@
           "type": "uuid",
           "primaryKey": false,
           "notNull": true
+        },
+        "ticket_price": {
+          "name": "ticket_price",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "payment_mode": {
+          "name": "payment_mode",
+          "type": "varchar(20)",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "booking_status": {
+          "name": "booking_status",
+          "type": "varchar(20)",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'invited'"
         }
       },
       "indexes": {},
@@ -117,11 +136,17 @@
           "primaryKey": false,
           "notNull": false
         },
-        "ticket_price": {
-          "name": "ticket_price",
-          "type": "integer",
+        "location": {
+          "name": "location",
+          "type": "varchar(200)",
           "primaryKey": false,
-          "notNull": true
+          "notNull": false
+        },
+        "time_display": {
+          "name": "time_display",
+          "type": "varchar(50)",
+          "primaryKey": false,
+          "notNull": false
         },
         "is_ticketing_closed": {
           "name": "is_ticketing_closed",
@@ -129,6 +154,69 @@
           "primaryKey": false,
           "notNull": true,
           "default": false
+        },
+        "is_upcoming": {
+          "name": "is_upcoming",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
+        "waitlisting_enabled": {
+          "name": "waitlisting_enabled",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": true
+        },
+        "default_ticket_price": {
+          "name": "default_ticket_price",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 175000
+        },
+        "capacity": {
+          "name": "capacity",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "maps_url": {
+          "name": "maps_url",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "greeting_image_url": {
+          "name": "greeting_image_url",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "checkout_image_url": {
+          "name": "checkout_image_url",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "confirmation_image_url": {
+          "name": "confirmation_image_url",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "ticket_visual_url": {
+          "name": "ticket_visual_url",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "pricing_info": {
+          "name": "pricing_info",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
         },
         "created_at": {
           "name": "created_at",
@@ -176,13 +264,6 @@
           "primaryKey": false,
           "notNull": true
         },
-        "payment_mode": {
-          "name": "payment_mode",
-          "type": "payment_mode",
-          "typeSchema": "public",
-          "primaryKey": false,
-          "notNull": true
-        },
         "razorpay_order_id": {
           "name": "razorpay_order_id",
           "type": "varchar(100)",
@@ -197,7 +278,7 @@
         },
         "qr_code_token": {
           "name": "qr_code_token",
-          "type": "varchar(255)",
+          "type": "text",
           "primaryKey": false,
           "notNull": false
         },
@@ -271,9 +352,9 @@
           "notNull": true,
           "default": "gen_random_uuid()"
         },
-        "phone_number": {
-          "name": "phone_number",
-          "type": "varchar(20)",
+        "email": {
+          "name": "email",
+          "type": "varchar(150)",
           "primaryKey": false,
           "notNull": true
         },
@@ -283,15 +364,21 @@
           "primaryKey": false,
           "notNull": false
         },
-        "email": {
-          "name": "email",
-          "type": "varchar(150)",
-          "primaryKey": false,
-          "notNull": false
-        },
         "ig_handle": {
           "name": "ig_handle",
           "type": "varchar(80)",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "phone_number": {
+          "name": "phone_number",
+          "type": "varchar(20)",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "date_of_birth": {
+          "name": "date_of_birth",
+          "type": "date",
           "primaryKey": false,
           "notNull": false
         },
@@ -314,11 +401,11 @@
       "foreignKeys": {},
       "compositePrimaryKeys": {},
       "uniqueConstraints": {
-        "users_phone_number_unique": {
-          "name": "users_phone_number_unique",
+        "users_email_unique": {
+          "name": "users_email_unique",
           "nullsNotDistinct": false,
           "columns": [
-            "phone_number"
+            "email"
           ]
         }
       },
@@ -353,11 +440,17 @@
           "name": "phone_number",
           "type": "varchar(20)",
           "primaryKey": false,
-          "notNull": true
+          "notNull": false
         },
         "ig_handle": {
           "name": "ig_handle",
           "type": "varchar(80)",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "email": {
+          "name": "email",
+          "type": "varchar(150)",
           "primaryKey": false,
           "notNull": false
         },
@@ -415,15 +508,6 @@
       "values": [
         "not_entered",
         "admitted"
-      ]
-    },
-    "public.payment_mode": {
-      "name": "payment_mode",
-      "schema": "public",
-      "values": [
-        "razorpay",
-        "cash_div",
-        "cash_ted"
       ]
     }
   },

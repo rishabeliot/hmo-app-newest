@@ -12,6 +12,8 @@ const eslintConfig = defineConfig([
     "out/**",
     "build/**",
     "next-env.d.ts",
+    // Compiled API bundle (npm run api:build) — generated, git-ignored.
+    "api/dist/**",
   ]),
 ]);
 

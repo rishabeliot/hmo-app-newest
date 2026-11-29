@@ -1,11 +1,12 @@
 import { Router, Request, Response } from 'express';
 import crypto from 'crypto';
-import jwt from 'jsonwebtoken';
 import QRCode from 'qrcode';
 import { db } from '../../../lib/db';
 import { tickets, eventAllowlist, users, events } from '../../../lib/db/schema';
 import { and, eq } from 'drizzle-orm';
 import { sendTicketConfirmation } from '../services/mailer';
+import { signQrToken } from '../services/qrToken';
+import { syncLegacyOrderSafe } from '../services/orders';
 
 const router = Router();
 
@@ -58,11 +59,8 @@ router.post('/razorpay', async (req: Request, res: Response): Promise<void> => {
     return;
   }
 
-  const qrCodeToken = jwt.sign(
-    { ticket_id: ticket.id, event_id: ticket.eventId, user_id: ticket.userId, issued_at: Date.now() },
-    process.env.QR_HMAC_SECRET!,
-    { expiresIn: '30d' }
-  );
+  const [ticketEvent] = await db.select().from(events).where(eq(events.id, ticket.eventId));
+  const qrCodeToken = signQrToken(ticket, ticketEvent);
 
   await db
     .update(tickets)
@@ -73,6 +71,7 @@ router.post('/razorpay', async (req: Request, res: Response): Promise<void> => {
     .update(eventAllowlist)
     .set({ bookingStatus: 'Booked' })
     .where(and(eq(eventAllowlist.eventId, ticket.eventId), eq(eventAllowlist.userId, ticket.userId)));
+  syncLegacyOrderSafe(ticket.id);
 
   const [[user], [eventRecord], qrBuffer] = await Promise.all([
     db.select().from(users).where(eq(users.id, ticket.userId)),

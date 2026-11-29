@@ -1,7 +1,6 @@
 import { Router, Request, Response } from 'express';
 import Razorpay from 'razorpay';
 import crypto from 'crypto';
-import jwt from 'jsonwebtoken';
 import QRCode from 'qrcode';
 import { db } from '../../../lib/db';
 import { eventAllowlist, tickets, events, users } from '../../../lib/db/schema';
@@ -9,6 +8,9 @@ import { and, eq } from 'drizzle-orm';
 import { requireAuth } from '../middleware/auth';
 import { sendTicketConfirmation } from '../services/mailer';
 import { sendWhatsAppTicketConfirmation } from '../services/whatsapp';
+import { signQrToken } from '../services/qrToken';
+import { isUuid } from '../lib/http';
+import { syncLegacyOrderSafe } from '../services/orders';
 
 const router = Router();
 
@@ -69,7 +71,7 @@ router.post('/create-order', requireAuth, async (req: Request, res: Response): P
   if (existingTickets.length > 0) {
     await db
       .update(tickets)
-      .set({ bookingStatus: 'pending', razorpayOrderId })
+      .set({ bookingStatus: 'pending', razorpayOrderId, quantity: allowlistRow.ticketQuantity })
       .where(and(eq(tickets.eventId, event_id), eq(tickets.userId, userId)));
   } else {
     await db.insert(tickets).values({
@@ -77,6 +79,7 @@ router.post('/create-order', requireAuth, async (req: Request, res: Response): P
       userId,
       bookingStatus: 'pending',
       razorpayOrderId,
+      quantity: allowlistRow.ticketQuantity,
     });
   }
 
@@ -129,11 +132,8 @@ router.post('/confirm', requireAuth, async (req: Request, res: Response): Promis
     return;
   }
 
-  const qrCodeToken = jwt.sign(
-    { ticket_id: ticket.id, event_id: ticket.eventId, user_id: ticket.userId, issued_at: Date.now() },
-    process.env.QR_HMAC_SECRET!,
-    { expiresIn: '30d' }
-  );
+  const [ticketEvent] = await db.select().from(events).where(eq(events.id, ticket.eventId));
+  const qrCodeToken = signQrToken(ticket, ticketEvent);
 
   await db
     .update(tickets)
@@ -144,6 +144,7 @@ router.post('/confirm', requireAuth, async (req: Request, res: Response): Promis
     .update(eventAllowlist)
     .set({ bookingStatus: 'Booked' })
     .where(and(eq(eventAllowlist.eventId, ticket.eventId), eq(eventAllowlist.userId, ticket.userId)));
+  syncLegacyOrderSafe(ticket.id);
 
   const [[user], [event], qrBuffer] = await Promise.all([
     db.select().from(users).where(eq(users.id, ticket.userId)),
@@ -212,26 +213,24 @@ router.post('/dev-confirm', requireAuth, async (req: Request, res: Response): Pr
   } else {
     const [inserted] = await db
       .insert(tickets)
-      .values({ eventId: event_id, userId, bookingStatus: 'pending' })
+      .values({ eventId: event_id, userId, bookingStatus: 'pending', quantity: allowlistRow.ticketQuantity })
       .returning({ id: tickets.id });
     ticketId = inserted.id;
   }
 
-  const qrCodeToken = jwt.sign(
-    { ticket_id: ticketId, event_id, user_id: userId, issued_at: Date.now() },
-    process.env.QR_HMAC_SECRET!,
-    { expiresIn: '30d' }
-  );
+  const [devEvent] = await db.select().from(events).where(eq(events.id, event_id));
+  const qrCodeToken = signQrToken({ id: ticketId, eventId: event_id, userId }, devEvent);
 
   await db
     .update(tickets)
-    .set({ bookingStatus: 'confirmed', qrCodeToken })
+    .set({ bookingStatus: 'confirmed', qrCodeToken, quantity: allowlistRow.ticketQuantity })
     .where(eq(tickets.id, ticketId));
 
   await db
     .update(eventAllowlist)
     .set({ bookingStatus: 'Booked' })
     .where(and(eq(eventAllowlist.eventId, event_id), eq(eventAllowlist.userId, userId)));
+  syncLegacyOrderSafe(ticketId);
 
   const [[user], [event], qrBuffer] = await Promise.all([
     db.select().from(users).where(eq(users.id, userId)),
@@ -263,6 +262,8 @@ router.get('/', requireAuth, async (req: Request, res: Response): Promise<void> 
         eventId: tickets.eventId,
         bookingStatus: tickets.bookingStatus,
         entryStatus: tickets.entryStatus,
+        quantity: tickets.quantity,
+        admittedCount: tickets.admittedCount,
         createdAt: tickets.createdAt,
         event: {
           title: events.title,
@@ -284,8 +285,12 @@ router.get('/', requireAuth, async (req: Request, res: Response): Promise<void> 
 // GET /tickets/:id
 router.get('/:id', requireAuth, async (req: Request, res: Response): Promise<void> => {
   const id = req.params.id as string;
+  if (!isUuid(id)) {
+    res.status(404).json({ error: 'Ticket not found' });
+    return;
+  }
   const userId = req.user!.user_id;
-  const isAdmin = req.user!.is_admin;
+  const isAdmin = req.user!.platform_role === 'hmo_admin';
 
   const [ticket] = await db
     .select()
@@ -310,31 +315,18 @@ router.get('/:id', requireAuth, async (req: Request, res: Response): Promise<voi
   res.status(200).json({ ...ticket, event });
 });
 
-// POST /tickets/:id/admit  [Admin only]
-router.post('/:id/admit', requireAuth, async (req: Request, res: Response): Promise<void> => {
-  if (!req.user!.is_admin) {
-    res.status(403).json({ error: 'Admin only' });
-    return;
-  }
-  const ticketId = req.params.id as string;
-  const [ticket] = await db.select().from(tickets).where(eq(tickets.id, ticketId));
-  if (!ticket) {
-    res.status(404).json({ error: 'Ticket not found' });
-    return;
-  }
-  if (ticket.entryStatus === 'admitted') {
-    res.status(409).json({ error: 'Already admitted' });
-    return;
-  }
-  await db.update(tickets).set({ entryStatus: 'admitted' }).where(eq(tickets.id, ticketId));
-  res.json({ ok: true });
-});
+// Admission moved to POST /admin/events/:eventId/scan/admit (permission-checked,
+// event-scoped, group-aware, audited). See api/src/routes/adminScanner.ts.
 
 // GET /tickets/:id/qr
 router.get('/:id/qr', requireAuth, async (req: Request, res: Response): Promise<void> => {
   const id = req.params.id as string;
+  if (!isUuid(id)) {
+    res.status(404).json({ error: 'Ticket not found' });
+    return;
+  }
   const userId = req.user!.user_id;
-  const isAdmin = req.user!.is_admin;
+  const isAdmin = req.user!.platform_role === 'hmo_admin';
 
   const [ticket] = await db
     .select()
