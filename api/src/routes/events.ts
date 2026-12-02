@@ -2,7 +2,7 @@ import { Router, Request, Response } from 'express';
 import { db, events as eventsTable, eventAllowlist } from '../../../lib/db';
 import { eq } from 'drizzle-orm';
 import { optionalAuth } from '../middleware/auth';
-import { getEventPricing, resolvePrice } from '../services/pricing';
+import { getEventPricing, resolveCurrentPrices } from '../services/pricing';
 
 const router = Router();
 
@@ -108,42 +108,8 @@ router.get('/:id/pricing', optionalAuth, async (req: Request, res: Response): Pr
     const eventId = req.params.id as string;
     const pricing = await getEventPricing(eventId);
 
-    // Build resolved prices for the current stage (all package × type combos)
-    const currentPrices: Array<{
-      packageId: string | null;
-      packageName: string | null;
-      typeId: string | null;
-      typeName: string | null;
-      price: number;
-      unitPrice: number;
-      attendeeCount: number;
-    }> = [];
-
-    const pkgList = pricing.packages.length > 0 ? pricing.packages : [null];
-    const typeList = pricing.types.length > 0 ? pricing.types : [null];
-
-    for (const pkg of pkgList) {
-      for (const typ of typeList) {
-        try {
-          const resolved = await resolvePrice({
-            eventId,
-            packageId: pkg?.id ?? null,
-            typeId: typ?.id ?? null,
-          });
-          currentPrices.push({
-            packageId: pkg?.id ?? null,
-            packageName: pkg?.name ?? null,
-            typeId: typ?.id ?? null,
-            typeName: typ?.name ?? null,
-            price: resolved.price,
-            unitPrice: resolved.unitPrice,
-            attendeeCount: resolved.attendeeCount,
-          });
-        } catch {
-          // skip invalid combos
-        }
-      }
-    }
+    // Resolved prices for the current stage (all package × type combos), computed in memory
+    const currentPrices = resolveCurrentPrices(pricing);
 
     res.json({
       defaultPrice: pricing.defaultPrice,
