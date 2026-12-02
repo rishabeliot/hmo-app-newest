@@ -370,9 +370,11 @@ export default function EventsPage() {
   const [playingEvent, setPlayingEvent] = useState<Event | null>(null);
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [authSheetOpen, setAuthSheetOpen] = useState(false);
+  const [sidebarRefreshKey, setSidebarRefreshKey] = useState(0);
 
-  const load = async () => {
-    setLoading(true);
+  // `silent` refreshes data in place without swapping the page for skeletons (used after login)
+  const load = async ({ silent = false }: { silent?: boolean } = {}) => {
+    if (!silent) setLoading(true);
     setError(null);
     try {
       const [userRes, eventsRes] = await Promise.all([
@@ -466,7 +468,7 @@ export default function EventsPage() {
             {error}
           </p>
           <button
-            onClick={load}
+            onClick={() => load()}
             style={{
               padding: "12px 28px",
               borderRadius: "2px",
@@ -848,14 +850,16 @@ export default function EventsPage() {
         open={sidebarOpen}
         onClose={() => setSidebarOpen(false)}
         onLoginClick={() => setAuthSheetOpen(true)}
+        refreshKey={sidebarRefreshKey}
       />
       <AuthBottomSheet
         open={authSheetOpen}
         onClose={() => setAuthSheetOpen(false)}
         onSuccess={() => {
+          // Close only the sheet; the sidebar (if open) refetches and shows the logged-in view
           setAuthSheetOpen(false);
-          setSidebarOpen(false);
-          window.location.reload();
+          setSidebarRefreshKey((k) => k + 1);
+          load({ silent: true });
         }}
       />
     </main>

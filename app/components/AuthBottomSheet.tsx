@@ -26,6 +26,7 @@ export default function AuthBottomSheet({ open, onClose, onSuccess }: AuthBottom
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const otpRefs = useRef<(HTMLInputElement | null)[]>([]);
+  const verifyingRef = useRef(false);
 
   // Profile phase state
   const [profileName, setProfileName] = useState("");
@@ -105,9 +106,12 @@ export default function AuthBottomSheet({ open, onClose, onSuccess }: AuthBottom
     await handleSendOtp();
   }
 
-  async function handleVerifyOtp() {
-    const code = otp.join("");
-    if (code.length < 6) return;
+  // Takes the digits explicitly: callers fire right after setOtp(), before React
+  // has re-rendered, so reading `otp` state here would see the previous value.
+  async function handleVerifyOtp(digits: string[] = otp) {
+    const code = digits.join("");
+    if (code.length < 6 || verifyingRef.current) return;
+    verifyingRef.current = true;
     setLoading(true);
     setError("");
     track("otp_submitted");
@@ -134,6 +138,7 @@ export default function AuthBottomSheet({ open, onClose, onSuccess }: AuthBottom
       track("login_failed", { reason: "network", email });
       setError("Network error. Please try again.");
     } finally {
+      verifyingRef.current = false;
       setLoading(false);
     }
   }
@@ -178,23 +183,39 @@ export default function AuthBottomSheet({ open, onClose, onSuccess }: AuthBottom
   }
 
   function handleOtpChange(index: number, value: string) {
-    const digit = value.replace(/\D/g, "").slice(-1);
+    const digits = value.replace(/\D/g, "");
+    // Several digits at once (iOS/Android one-time-code autofill): spread them across the boxes
+    if (digits.length > 1) {
+      const next = [...otp];
+      for (let i = 0; i < digits.length && index + i < 6; i++) next[index + i] = digits[i];
+      setOtp(next);
+      otpRefs.current[Math.min(index + digits.length, 5)]?.focus();
+      if (next.every((d) => d !== "")) handleVerifyOtp(next);
+      return;
+    }
+    const digit = digits.slice(-1);
     const next = [...otp];
     next[index] = digit;
     setOtp(next);
     if (digit && index < 5) {
       otpRefs.current[index + 1]?.focus();
     }
-    // Auto-submit when all 6 digits entered
-    if (digit && index === 5) {
-      const complete = next.every((d) => d !== "");
-      if (complete) {
-        setTimeout(() => handleVerifyOtp(), 100);
-      }
+    // Auto-submit as soon as all 6 boxes are filled, whichever box was typed last
+    if (digit && next.every((d) => d !== "")) {
+      handleVerifyOtp(next);
     }
   }
 
   function handleOtpKeyDown(index: number, e: React.KeyboardEvent<HTMLInputElement>) {
+    if (e.key === "Enter") {
+      e.preventDefault();
+      if (otp.every((d) => d !== "")) {
+        handleVerifyOtp();
+      } else {
+        setError("Enter all 6 digits");
+      }
+      return;
+    }
     if (e.key === "Backspace" && !otp[index] && index > 0) {
       otpRefs.current[index - 1]?.focus();
     }
@@ -211,8 +232,8 @@ export default function AuthBottomSheet({ open, onClose, onSuccess }: AuthBottom
     setOtp(next);
     const focusIdx = Math.min(pasted.length, 5);
     otpRefs.current[focusIdx]?.focus();
-    if (pasted.length === 6) {
-      setTimeout(() => handleVerifyOtp(), 100);
+    if (next.every((d) => d !== "")) {
+      handleVerifyOtp(next);
     }
   }
 
@@ -241,7 +262,8 @@ export default function AuthBottomSheet({ open, onClose, onSuccess }: AuthBottom
             position: "fixed",
             inset: 0,
             background: "rgba(0,0,0,0.7)",
-            zIndex: 50,
+            // Above ProfileSidebar (50/51), which opens this sheet from its Login button
+            zIndex: 60,
             display: "flex",
             alignItems: "flex-end",
           }}
@@ -422,6 +444,34 @@ export default function AuthBottomSheet({ open, onClose, onSuccess }: AuthBottom
                       {error}
                     </p>
                   )}
+
+                  {/* Verify button (also fires automatically once all 6 digits are in) */}
+                  {(() => {
+                    const complete = otp.every((d) => d !== "");
+                    const disabled = loading || !complete;
+                    return (
+                      <button
+                        onClick={() => handleVerifyOtp()}
+                        disabled={disabled}
+                        style={{
+                          width: "100%",
+                          height: "52px",
+                          marginTop: "16px",
+                          borderRadius: "2px",
+                          border: "1px solid rgba(255,255,255,.15)",
+                          background: "transparent",
+                          color: "#F2F0F3",
+                          fontFamily: "var(--font-dm-sans)",
+                          fontSize: "15px",
+                          fontWeight: 500,
+                          cursor: disabled ? "not-allowed" : "pointer",
+                          opacity: disabled ? 0.5 : 1,
+                        }}
+                      >
+                        {loading ? "Verifying..." : "Verify"}
+                      </button>
+                    );
+                  })()}
 
                   {/* Bottom row: resend / change email */}
                   <div

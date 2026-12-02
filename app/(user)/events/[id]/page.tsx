@@ -129,6 +129,7 @@ export default function EventDetailPage() {
   const pageRef = useRef<HTMLDivElement>(null);
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [authSheetOpen, setAuthSheetOpen] = useState(false);
+  const [sidebarRefreshKey, setSidebarRefreshKey] = useState(0);
 
   useEffect(() => {
     track("event_detail_viewed", { event_id: id });
@@ -147,6 +148,14 @@ export default function EventDetailPage() {
     requestAnimationFrame(() => setEntered(true));
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id]);
+
+  // Pricing is user-aware (optionalAuth), so refetch it after an in-place login
+  function refreshPricing() {
+    fetch(`/api/events/${id}/pricing`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((pricingData) => { if (pricingData) setPricing(pricingData); })
+      .catch(() => {});
+  }
 
   const lowestPrice = pricing?.currentPrices?.length
     ? Math.min(...pricing.currentPrices.map((p) => p.price))
@@ -509,14 +518,16 @@ export default function EventDetailPage() {
         open={sidebarOpen}
         onClose={() => setSidebarOpen(false)}
         onLoginClick={() => setAuthSheetOpen(true)}
+        refreshKey={sidebarRefreshKey}
       />
       <AuthBottomSheet
         open={authSheetOpen}
         onClose={() => setAuthSheetOpen(false)}
         onSuccess={() => {
+          // Close only the sheet; the sidebar (if open) refetches and shows the logged-in view
           setAuthSheetOpen(false);
-          setSidebarOpen(false);
-          window.location.reload();
+          setSidebarRefreshKey((k) => k + 1);
+          refreshPricing();
         }}
       />
     </>
