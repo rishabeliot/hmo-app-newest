@@ -80,6 +80,10 @@ router.post('/events', requireAuth, async (req: Request, res: Response): Promise
   const result = await db.transaction(async (tx) => {
     const [event] = await tx.insert(events).values({
       title,
+      // Interim until the admin rewrite: the events_fill_slug trigger derives the slug from
+      // the title, and admin-created events stay visible immediately as before.
+      slug: sql`NULL`,
+      status: 'published',
       description: description ?? null,
       eventDate: new Date(eventDate),
       timeDisplay: timeDisplay ?? null,

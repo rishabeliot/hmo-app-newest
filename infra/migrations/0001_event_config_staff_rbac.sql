@@ -109,6 +109,29 @@ UPDATE "events" e SET "slug" = s.slug FROM (
   ) r
 ) s WHERE e.id = s.id;--> statement-breakpoint
 ALTER TABLE "events" ALTER COLUMN "slug" SET NOT NULL;--> statement-breakpoint
+-- Inserts that leave slug out (today's API, hand-written SQL) get one from the title,
+-- de-duplicated with -2, -3 …, so adding NOT NULL does not break event creation.
+CREATE OR REPLACE FUNCTION "events_fill_slug"() RETURNS trigger LANGUAGE plpgsql AS $fill_slug$
+DECLARE
+  base text;
+  candidate text;
+  n int := 1;
+BEGIN
+  IF NEW."slug" IS NOT NULL AND NEW."slug" <> '' THEN
+    RETURN NEW;
+  END IF;
+  base := COALESCE(NULLIF(left(trim(both '-' from lower(regexp_replace(NEW."title", '[^a-zA-Z0-9]+', '-', 'g'))), 100), ''), 'event');
+  candidate := base;
+  WHILE EXISTS (SELECT 1 FROM "events" WHERE "slug" = candidate) LOOP
+    n := n + 1;
+    candidate := base || '-' || n;
+  END LOOP;
+  NEW."slug" := candidate;
+  RETURN NEW;
+END
+$fill_slug$;--> statement-breakpoint
+CREATE TRIGGER "events_fill_slug" BEFORE INSERT ON "events"
+  FOR EACH ROW EXECUTE FUNCTION "events_fill_slug"();--> statement-breakpoint
 -- Every existing event is visible to customers today: upcoming ones stay published,
 -- finished ones become ended (still listed under Past Events).
 UPDATE "events" SET "status" = CASE
