@@ -70,90 +70,76 @@ interface Props {
   pricing: PricingData;
 }
 
+const pkgKey = (pkgId: string | null) => pkgId ?? "__default";
+
 export default function TicketBottomSheet({ open, onClose, event, pricing }: Props) {
   const router = useRouter();
-  const [cart, setCart] = useState<CartItem[]>([]);
-  // Which package is showing the type picker (null = none)
-  const [typePickerForPkg, setTypePickerForPkg] = useState<string | null>(null);
-  // Currently selected type per package
-  const [selectedTypes, setSelectedTypes] = useState<Record<string, string>>(() => {
-    const defaults: Record<string, string> = {};
-    if (pricing.types.length > 0) {
-      for (const pkg of pricing.packages) {
-        defaults[pkg.id] = pricing.types[0].id;
-      }
-      defaults["__default"] = pricing.types[0].id;
-    }
-    return defaults;
-  });
-
-  const hasTypes = pricing.types.length > 0;
+  // One entry per pass in the cart, per package: the type (e.g. À la carte / Unlimited)
+  // chosen for that pass. Lets one order mix types, e.g. 2× General admission with one of each.
+  const [passes, setPasses] = useState<Record<string, (string | null)[]>>({});
 
   // Only show packages for the current on-sale stage
   const currentPackages = useMemo(() => {
     const pkgs = pricing.packages.length > 0 ? pricing.packages : [null];
     return pkgs.map((pkg) => {
       const pkgId = pkg?.id ?? null;
-      // Find prices for all types for this package
+      // Prices for every type of this package, in the event's type order
       const prices = pricing.currentPrices.filter((p) => p.packageId === pkgId);
-      return { pkg, prices };
+      // Types actually on sale for this package (a type with no price can't be chosen)
+      const types = pricing.types.filter((t) => prices.some((p) => p.typeId === t.id));
+      return { pkg, prices, types };
     });
   }, [pricing]);
 
-  function getTypeForPkg(pkgId: string | null): string | null {
-    if (!hasTypes) return null;
-    return selectedTypes[pkgId ?? "__default"] ?? pricing.types[0]?.id ?? null;
+  /** Default type for a new pass: the first type on sale (by sort order), e.g. À la carte. */
+  function defaultTypeFor(prices: CurrentPrice[], types: TicketType[]): string | null {
+    return types[0]?.id ?? prices[0]?.typeId ?? null;
   }
 
-  function getCartQuantity(packageId: string | null, typeId: string | null) {
-    return cart.find((c) => c.packageId === packageId && c.typeId === typeId)?.quantity ?? 0;
+  function addPass(pkgId: string | null, prices: CurrentPrice[], types: TicketType[]) {
+    const typeId = defaultTypeFor(prices, types);
+    setPasses((prev) => ({ ...prev, [pkgKey(pkgId)]: [...(prev[pkgKey(pkgId)] ?? []), typeId] }));
   }
 
-  function getTotalQtyForPkg(packageId: string | null) {
-    return cart.filter((c) => c.packageId === packageId).reduce((s, c) => s + c.quantity, 0);
+  /** Removes the most recently added pass of this package. */
+  function removePass(pkgId: string | null) {
+    setPasses((prev) => ({ ...prev, [pkgKey(pkgId)]: (prev[pkgKey(pkgId)] ?? []).slice(0, -1) }));
   }
 
-  function updateCart(packageId: string | null, typeId: string | null, delta: number, price: CurrentPrice) {
-    setCart((prev) => {
-      const existing = prev.find((c) => c.packageId === packageId && c.typeId === typeId);
-      if (existing) {
-        const newQty = Math.max(0, existing.quantity + delta);
-        if (newQty === 0) return prev.filter((c) => c !== existing);
-        return prev.map((c) => c === existing ? { ...c, quantity: newQty } : c);
-      }
-      if (delta > 0) {
-        return [...prev, {
-          packageId,
-          typeId,
-          quantity: 1,
-          price: price.price,
-          packageName: price.packageName,
-          typeName: price.typeName,
-          attendeeCount: price.attendeeCount,
-        }];
-      }
-      return prev;
+  function setPassType(pkgId: string | null, index: number, typeId: string) {
+    setPasses((prev) => {
+      const list = [...(prev[pkgKey(pkgId)] ?? [])];
+      list[index] = typeId;
+      return { ...prev, [pkgKey(pkgId)]: list };
     });
   }
 
-  function handlePlusTap(pkgId: string | null, prices: CurrentPrice[]) {
-    if (hasTypes && prices.length > 1) {
-      // Show type picker for this package
-      setTypePickerForPkg(pkgId);
-    } else {
-      // No types or single type — add directly
-      const typeId = getTypeForPkg(pkgId);
-      const price = prices.find((p) => p.typeId === typeId) ?? prices[0];
-      if (price) updateCart(pkgId, price.typeId, 1, price);
+  // Cart for checkout: passes grouped by (package, type). Same shape as before.
+  const cart: CartItem[] = useMemo(() => {
+    const items: CartItem[] = [];
+    for (const { pkg, prices } of currentPackages) {
+      const pkgId = pkg?.id ?? null;
+      for (const typeId of passes[pkgKey(pkgId)] ?? []) {
+        const price = prices.find((p) => p.typeId === typeId) ?? prices[0];
+        if (!price) continue;
+        const existing = items.find((c) => c.packageId === pkgId && c.typeId === price.typeId);
+        if (existing) {
+          existing.quantity += 1;
+        } else {
+          items.push({
+            packageId: pkgId,
+            typeId: price.typeId,
+            quantity: 1,
+            price: price.price,
+            packageName: price.packageName,
+            typeName: price.typeName,
+            attendeeCount: price.attendeeCount,
+          });
+        }
+      }
     }
-  }
-
-  function handleTypeSelect(pkgId: string | null, typeId: string, prices: CurrentPrice[]) {
-    setSelectedTypes((prev) => ({ ...prev, [pkgId ?? "__default"]: typeId }));
-    const price = prices.find((p) => p.typeId === typeId);
-    if (price) updateCart(pkgId, typeId, 1, price);
-    setTypePickerForPkg(null);
-  }
+    return items;
+  }, [passes, currentPackages]);
 
   const totalItems = cart.reduce((sum, c) => sum + c.quantity, 0);
   const totalPrice = cart.reduce((sum, c) => sum + c.price * c.quantity, 0);
@@ -227,15 +213,17 @@ export default function TicketBottomSheet({ open, onClose, event, pricing }: Pro
 
             {/* Scrollable content */}
             <div style={{ flex: 1, overflowY: "auto", padding: "0 20px" }}>
-              {currentPackages.map(({ pkg, prices }) => {
+              {currentPackages.map(({ pkg, prices, types }) => {
                 const pkgId = pkg?.id ?? null;
-                const typeId = getTypeForPkg(pkgId);
-                const price = prices.find((p) => p.typeId === typeId) ?? prices[0];
-                const qty = getTotalQtyForPkg(pkgId);
+                const pkgPasses = passes[pkgKey(pkgId)] ?? [];
+                const qty = pkgPasses.length;
+                // Headline price = the default type's price (what one tap of + adds)
+                const defaultType = defaultTypeFor(prices, types);
+                const price = prices.find((p) => p.typeId === defaultType) ?? prices[0];
                 const displayPrice = price ? `\u20B9${price.price / 100}` : "\u2014";
                 const attendees = price?.attendeeCount ?? pkg?.attendeeCount ?? 1;
                 const pkgName = pkg?.name ?? "General admission";
-                const showTypePicker = typePickerForPkg === pkgId;
+                const showTypeChoice = types.length > 1 && qty > 0;
 
                 return (
                   <div key={pkgId ?? "single"} style={{ padding: "14px 0", borderBottom: "1px solid rgba(255,255,255,.08)" }}>
@@ -257,10 +245,11 @@ export default function TicketBottomSheet({ open, onClose, event, pricing }: Pro
                       {/* Stepper or + button */}
                       {qty === 0 ? (
                         <button
-                          onClick={() => handlePlusTap(pkgId, prices)}
+                          onClick={() => addPass(pkgId, prices, types)}
+                          aria-label={`Add ${pkgName}`}
                           style={{
-                            width: "40px",
-                            height: "40px",
+                            width: "44px",
+                            height: "44px",
                             borderRadius: "2px",
                             border: "1px solid rgba(255,255,255,0.15)",
                             background: "none",
@@ -289,22 +278,19 @@ export default function TicketBottomSheet({ open, onClose, event, pricing }: Pro
                           }}
                         >
                           <button
-                            onClick={() => {
-                              // Remove from cart for the current type
-                              const cartTypeId = getTypeForPkg(pkgId);
-                              const p = prices.find((pr) => pr.typeId === cartTypeId) ?? prices[0];
-                              if (p) updateCart(pkgId, p.typeId, -1, p);
-                            }}
-                            style={{ width: "40px", height: "40px", background: "none", border: "none", color: "white", fontSize: "18px", cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center" }}
+                            onClick={() => removePass(pkgId)}
+                            aria-label={`Remove one ${pkgName}`}
+                            style={{ width: "44px", height: "44px", background: "none", border: "none", color: "white", fontSize: "18px", cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center" }}
                           >
                             &minus;
                           </button>
-                          <span style={{ width: "32px", textAlign: "center", fontFamily: "var(--font-dm-sans)", fontSize: "15px", color: "#F2F0F3" }}>
+                          <span aria-live="polite" style={{ width: "28px", textAlign: "center", fontFamily: "var(--font-dm-sans)", fontSize: "15px", fontWeight: 600, color: "#F2F0F3" }}>
                             {qty}
                           </span>
                           <button
-                            onClick={() => handlePlusTap(pkgId, prices)}
-                            style={{ width: "40px", height: "40px", background: "none", border: "none", color: "#F2F0F3", fontSize: "18px", cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center" }}
+                            onClick={() => addPass(pkgId, prices, types)}
+                            aria-label={`Add another ${pkgName}`}
+                            style={{ width: "44px", height: "44px", background: "none", border: "none", color: "#F2F0F3", fontSize: "18px", cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center" }}
                           >
                             +
                           </button>
@@ -312,42 +298,83 @@ export default function TicketBottomSheet({ open, onClose, event, pricing }: Pro
                       )}
                     </div>
 
-                    {/* Type picker — appears when user taps + */}
-                    {showTypePicker && hasTypes && (
-                      <div style={{ marginTop: "12px", display: "flex", gap: "8px" }}>
-                        {pricing.types.map((type) => {
-                          const typePrice = prices.find((p) => p.typeId === type.id);
-                          return (
-                            <button
-                              key={type.id}
-                              onClick={() => handleTypeSelect(pkgId, type.id, prices)}
-                              style={{
-                                flex: 1,
-                                padding: "12px 8px",
-                                borderRadius: "2px",
-                                background: "rgba(255,255,255,0.04)",
-                                border: "1px solid rgba(255,255,255,0.12)",
-                                color: "#F2F0F3",
-                                cursor: "pointer",
-                                textAlign: "left",
-                              }}
-                            >
-                              <p style={{ fontFamily: "var(--font-dm-sans)", fontSize: "14px", fontWeight: 700, color: "#F2F0F3", margin: 0 }}>
-                                {type.name}
+                    {/* Per-pass type choice: one row per pass, each defaulting to the first type */}
+                    {showTypeChoice && (
+                      <div style={{ marginTop: "12px", display: "flex", flexDirection: "column", gap: "12px" }}>
+                        {pkgPasses.map((passType, index) => (
+                          <div key={index} role="radiogroup" aria-label={`${pkgName} pass ${index + 1}`}>
+                            {qty > 1 && (
+                              <p style={{ fontFamily: "var(--font-dm-sans)", fontSize: "11px", fontWeight: 400, color: "#A29FA8", letterSpacing: "0.14em", textTransform: "uppercase", margin: "0 0 6px" }}>
+                                Pass {index + 1}
                               </p>
-                              {typePrice && (
-                                <p style={{ fontFamily: "var(--font-dm-sans)", fontSize: "12px", fontWeight: 400, color: "rgba(255,255,255,0.5)", margin: "2px 0 0" }}>
-                                  {"\u20B9"}{typePrice.price / 100}
-                                </p>
-                              )}
-                              {type.description && (
-                                <p style={{ fontFamily: "var(--font-dm-sans)", fontSize: "11px", fontWeight: 400, color: "rgba(255,255,255,0.35)", margin: "4px 0 0", lineHeight: 1.3 }}>
-                                  {type.description}
-                                </p>
-                              )}
-                            </button>
-                          );
-                        })}
+                            )}
+                            <div style={{ display: "flex", gap: "8px" }}>
+                              {types.map((type) => {
+                                const typePrice = prices.find((p) => p.typeId === type.id);
+                                const checked = passType === type.id;
+                                return (
+                                  <button
+                                    key={type.id}
+                                    role="radio"
+                                    aria-checked={checked}
+                                    onClick={() => setPassType(pkgId, index, type.id)}
+                                    style={{
+                                      flex: 1,
+                                      minHeight: "44px",
+                                      padding: "12px 10px",
+                                      borderRadius: "2px",
+                                      background: checked ? "rgba(255,255,255,0.08)" : "rgba(255,255,255,0.02)",
+                                      border: `1px solid ${checked ? "rgba(255,255,255,0.5)" : "rgba(255,255,255,0.12)"}`,
+                                      color: "#F2F0F3",
+                                      cursor: "pointer",
+                                      textAlign: "left",
+                                      display: "flex",
+                                      gap: "10px",
+                                      alignItems: "flex-start",
+                                    }}
+                                  >
+                                    {/* Checkbox */}
+                                    <span
+                                      aria-hidden
+                                      style={{
+                                        width: "18px",
+                                        height: "18px",
+                                        flexShrink: 0,
+                                        marginTop: "1px",
+                                        borderRadius: "2px",
+                                        border: `1px solid ${checked ? "#F2F0F3" : "rgba(255,255,255,0.35)"}`,
+                                        background: checked ? "#F2F0F3" : "transparent",
+                                        color: "#0A090C",
+                                        fontSize: "13px",
+                                        fontWeight: 800,
+                                        lineHeight: "16px",
+                                        textAlign: "center",
+                                      }}
+                                    >
+                                      {checked ? "✓" : ""}
+                                    </span>
+                                    <span style={{ minWidth: 0 }}>
+                                      <span style={{ display: "block", fontFamily: "var(--font-dm-sans)", fontSize: "14px", fontWeight: 700, color: "#F2F0F3" }}>
+                                        {type.name}
+                                      </span>
+                                      {typePrice && (
+                                        <span style={{ display: "block", fontFamily: "var(--font-dm-sans)", fontSize: "12px", fontWeight: 400, color: "rgba(255,255,255,0.5)", marginTop: "2px" }}>
+                                          {"₹"}{typePrice.price / 100}
+                                        </span>
+                                      )}
+                                      {/* Descriptions only on the first row, so 5 passes don't repeat them 5 times */}
+                                      {index === 0 && type.description && (
+                                        <span style={{ display: "block", fontFamily: "var(--font-dm-sans)", fontSize: "11px", fontWeight: 400, color: "rgba(255,255,255,0.35)", marginTop: "4px", lineHeight: 1.3 }}>
+                                          {type.description}
+                                        </span>
+                                      )}
+                                    </span>
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          </div>
+                        ))}
                       </div>
                     )}
                   </div>
