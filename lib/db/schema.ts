@@ -149,7 +149,8 @@ export const tickets = pgTable("tickets", {
   attendeePhone: varchar("attendee_phone", { length: 20 }),
   createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
 }, (table) => [
-  index("tickets_package_purchase_idx").on(table.packagePurchaseId),
+  // Partial index, matching production (created by hand with WHERE ... IS NOT NULL)
+  index("tickets_package_purchase_idx").on(table.packagePurchaseId).where(sql`${table.packagePurchaseId} IS NOT NULL`),
 ]);
 
 export const waitlist = pgTable("waitlist", {
