@@ -1,0 +1,524 @@
+"use client";
+
+import { useEffect, useState, useRef } from "react";
+import { useParams, useRouter } from "next/navigation";
+import { track } from "@/lib/analytics";
+import TicketBottomSheet from "@/app/components/TicketBottomSheet";
+import ProfileSidebar from "@/app/components/ProfileSidebar";
+import AuthBottomSheet from "@/app/components/AuthBottomSheet";
+
+interface Event {
+  id: string;
+  title: string;
+  description: string | null;
+  eventDate: string;
+  venue: string | null;
+  location: string | null;
+  timeDisplay: string | null;
+  backgroundImageUrl: string | null;
+  youtubeUrl: string | null;
+  isTicketingClosed: boolean;
+  isUpcoming: boolean;
+  isAllowed: boolean;
+  isBooked: boolean;
+  mapsUrl: string | null;
+  defaultTicketPrice: number | null;
+}
+
+interface PricingData {
+  defaultPrice: number;
+  stages: Array<{
+    id: string;
+    name: string;
+    description: string | null;
+    startsAt: string;
+    endsAt: string;
+    sortOrder: number;
+  }>;
+  packages: Array<{
+    id: string;
+    name: string;
+    attendeeCount: number;
+    sortOrder: number;
+  }>;
+  types: Array<{
+    id: string;
+    name: string;
+    description: string | null;
+    sortOrder: number;
+  }>;
+  currentStage: { id: string; name: string } | null;
+  currentPrices: Array<{
+    packageId: string | null;
+    packageName: string | null;
+    typeId: string | null;
+    typeName: string | null;
+    price: number;
+    unitPrice: number;
+    attendeeCount: number;
+  }>;
+}
+
+/* ── Helpers ── */
+
+function formatDate(dateStr: string) {
+  return new Date(dateStr).toLocaleDateString("en-IN", { weekday: "short", day: "numeric", month: "short", year: "numeric" });
+}
+
+function formatTime(dateStr: string, timeDisplay: string | null) {
+  if (timeDisplay) return timeDisplay;
+  return new Date(dateStr).toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit", hour12: true }).toUpperCase();
+}
+
+/* ── Style constants ── */
+
+const LABEL: React.CSSProperties = {
+  fontFamily: "var(--font-dm-sans)",
+  fontSize: "11px",
+  fontWeight: 400,
+  color: "#A29FA8",
+  letterSpacing: "0.14em",
+  textTransform: "uppercase",
+  margin: 0,
+};
+
+const BORDER = "1px solid rgba(255,255,255,.12)";
+
+const NAV_BTN: React.CSSProperties = {
+  width: "44px",
+  height: "44px",
+  borderRadius: "50%",
+  background: "rgba(10,9,12,.72)",
+  backdropFilter: "blur(8px)",
+  WebkitBackdropFilter: "blur(8px)",
+  border: "0",
+  color: "#F2F0F3",
+  fontSize: "20px",
+  cursor: "pointer",
+  display: "flex",
+  alignItems: "center",
+  justifyContent: "center",
+};
+
+/* ── FAQ data (hardcoded for now) ── */
+const FAQS = [
+  { q: "Can I buy at the door?", a: "Only if we haven\u2019t sold out online, and at the final release price. Buying here is safer." },
+  { q: "Does my whole group need to arrive together?", a: "Group passes share one QR code. Each scan lets one person in, so you can arrive separately." },
+  { q: "Can I get a refund?", a: "Tickets are non-refundable. If we cancel the event, you\u2019ll be refunded in full automatically." },
+];
+
+/* ── Lineup data (hardcoded for now) ── */
+const LINEUP = [
+  { name: "Ishaan Rao", time: "10:00 \u2013 11:30" },
+  { name: "Sameera K", time: "11:30 \u2013 1:00" },
+  { name: "NULL/VOID (live)", time: "1:00 \u2013 2:30" },
+  { name: "Tarang b2b Oslo Fog", time: "2:30 \u2013 close" },
+];
+
+export default function EventDetailPage() {
+  const params = useParams();
+  const router = useRouter();
+  const id = params.id as string;
+
+  const [event, setEvent] = useState<Event | null>(null);
+  const [pricing, setPricing] = useState<PricingData | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [showTickets, setShowTickets] = useState(false);
+  const [openFaq, setOpenFaq] = useState(-1);
+  const [entered, setEntered] = useState(false);
+  const pageRef = useRef<HTMLDivElement>(null);
+  const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [authSheetOpen, setAuthSheetOpen] = useState(false);
+
+  useEffect(() => {
+    track("event_detail_viewed", { event_id: id });
+
+    // Fetch event directly (fast — 1 query) + pricing in parallel
+    Promise.all([
+      fetch(`/api/events/${id}`).then((r) => r.ok ? r.json() : null),
+      fetch(`/api/events/${id}/pricing`).then((r) => r.ok ? r.json() : null).catch(() => null),
+    ]).then(([eventData, pricingData]) => {
+      setEvent(eventData);
+      setPricing(pricingData);
+      setLoading(false);
+    });
+
+    // Trigger slide-in animation
+    requestAnimationFrame(() => setEntered(true));
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [id]);
+
+  const lowestPrice = pricing?.currentPrices?.length
+    ? Math.min(...pricing.currentPrices.map((p) => p.price))
+    : event?.defaultTicketPrice ?? null;
+
+  const priceDisplay = lowestPrice ? `\u20B9${lowestPrice / 100}` : null;
+
+  return (
+    <>
+      <div
+        ref={pageRef}
+        style={{
+          transform: entered ? "translateX(0)" : "translateX(100%)",
+          transition: entered ? "transform .36s cubic-bezier(.2,.9,.1,1)" : "none",
+          minHeight: "100dvh",
+          backgroundColor: "#0A090C",
+          fontFamily: "var(--font-dm-sans)",
+        }}
+      >
+        <main style={{ paddingBottom: "120px" }}>
+          {/* ── Hero image ── */}
+          {event?.backgroundImageUrl ? (
+            <div style={{ position: "relative", width: "100%", aspectRatio: "1080/1351", overflow: "hidden" }}>
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src={event.backgroundImageUrl}
+                alt={event.title}
+                style={{
+                  position: "absolute",
+                  inset: 0,
+                  width: "100%",
+                  height: "100%",
+                  objectFit: "fill",
+                  display: "block",
+                }}
+              />
+              {/* Nav overlay */}
+              <div
+                style={{
+                  position: "absolute",
+                  top: 0,
+                  left: 0,
+                  right: 0,
+                  height: "64px",
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "space-between",
+                  padding: "0 14px",
+                  zIndex: 5,
+                }}
+              >
+                <button onClick={() => router.back()} aria-label="Back" style={NAV_BTN}>
+                  <svg width="20" height="20" viewBox="0 0 24 24" fill="none">
+                    <path d="M15 19l-7-7 7-7" stroke="#F2F0F3" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+                  </svg>
+                </button>
+                <button onClick={() => setSidebarOpen(true)} aria-label="Profile" style={NAV_BTN}>
+                  <div style={{ width: "12px", height: "12px", borderRadius: "50%", border: "1.5px solid #F2F0F3" }} />
+                </button>
+              </div>
+            </div>
+          ) : !loading ? (
+            <div
+              style={{
+                height: "64px",
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "space-between",
+                padding: "0 14px",
+              }}
+            >
+              <button onClick={() => router.back()} aria-label="Back" style={NAV_BTN}>
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none">
+                  <path d="M15 19l-7-7 7-7" stroke="#F2F0F3" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+                </svg>
+              </button>
+              <button onClick={() => setSidebarOpen(true)} aria-label="Profile" style={NAV_BTN}>
+                <div style={{ width: "12px", height: "12px", borderRadius: "50%", border: "1.5px solid #F2F0F3" }} />
+              </button>
+            </div>
+          ) : null}
+
+          {/* ── Loading skeleton ── */}
+          {loading ? (
+            <div style={{ padding: "20px" }}>
+              <div style={{ width: "100%", aspectRatio: "1080/1351", background: "rgba(255,255,255,.05)", borderRadius: "2px" }} />
+              <div style={{ height: "24px" }} />
+              <div style={{ width: "60%", height: "32px", background: "rgba(255,255,255,.07)", borderRadius: "2px" }} />
+            </div>
+          ) : event ? (
+            <div style={{ padding: "18px 20px 0", display: "flex", flexDirection: "column", gap: "16px" }}>
+              {/* ── Status badge ── */}
+              {!event.isTicketingClosed && event.isUpcoming && (
+                <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+                  <span style={{ width: "6px", height: "6px", borderRadius: "50%", background: "#5BF29B", display: "inline-block" }} />
+                  <span style={LABEL}>Tickets live now</span>
+                </div>
+              )}
+
+              {/* ── Title ── */}
+              <h1
+                style={{
+                  fontFamily: "var(--font-dm-sans)",
+                  fontSize: "44px",
+                  fontWeight: 700,
+                  lineHeight: 0.9,
+                  letterSpacing: "-0.02em",
+                  textTransform: "uppercase",
+                  color: "#F2F0F3",
+                  margin: 0,
+                }}
+              >
+                {event.title}
+              </h1>
+
+              {/* ── Date / Doors / Venue grid ── */}
+              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", borderTop: BORDER }}>
+                {/* Date */}
+                <div style={{ padding: "12px 0", display: "flex", flexDirection: "column", gap: "5px", borderBottom: BORDER }}>
+                  <span style={LABEL}>Date</span>
+                  <span style={{ fontSize: "15px", fontWeight: 500, color: "#F2F0F3" }}>{formatDate(event.eventDate)}</span>
+                </div>
+                {/* Doors */}
+                <div style={{ padding: "12px 0 12px 16px", display: "flex", flexDirection: "column", gap: "5px", borderBottom: BORDER, borderLeft: BORDER }}>
+                  <span style={LABEL}>Doors</span>
+                  <span style={{ fontSize: "15px", fontWeight: 500, color: "#F2F0F3" }}>{formatTime(event.eventDate, event.timeDisplay)}</span>
+                </div>
+                {/* Venue — full width */}
+                <div
+                  style={{
+                    gridColumn: "1 / -1",
+                    padding: "12px 0",
+                    display: "flex",
+                    alignItems: "flex-end",
+                    justifyContent: "space-between",
+                    gap: "12px",
+                    borderBottom: BORDER,
+                  }}
+                >
+                  <div style={{ display: "flex", flexDirection: "column", gap: "5px" }}>
+                    <span style={LABEL}>Venue</span>
+                    <span style={{ fontSize: "15px", fontWeight: 500, color: "#F2F0F3" }}>
+                      {[event.venue, event.location].filter(Boolean).join(", ")}
+                    </span>
+                  </div>
+                  {event.mapsUrl && (
+                    <a
+                      href={event.mapsUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      style={{
+                        fontSize: "14px",
+                        fontWeight: 500,
+                        color: "#F2F0F3",
+                        textDecoration: "underline",
+                        textUnderlineOffset: "3px",
+                        textDecorationColor: "rgba(242,240,243,.35)",
+                        flexShrink: 0,
+                      }}
+                    >
+                      Map
+                    </a>
+                  )}
+                </div>
+              </div>
+
+              {/* ── Description ── */}
+              {event.description && (
+                <p
+                  style={{
+                    fontSize: "15px",
+                    fontWeight: 400,
+                    color: "#C8C5CD",
+                    margin: "6px 0 0",
+                    lineHeight: 1.6,
+                    whiteSpace: "pre-line",
+                  }}
+                >
+                  {event.description}
+                </p>
+              )}
+
+              {/* ── Lineup ── */}
+              {LINEUP.length > 0 && (
+                <div style={{ display: "flex", flexDirection: "column" }}>
+                  <span style={{ ...LABEL, paddingBottom: "10px", borderBottom: BORDER }}>Lineup</span>
+                  {LINEUP.map((act, i) => (
+                    <div
+                      key={i}
+                      style={{
+                        display: "flex",
+                        alignItems: "baseline",
+                        justifyContent: "space-between",
+                        gap: "12px",
+                        padding: "12px 0",
+                        borderBottom: BORDER,
+                      }}
+                    >
+                      <span style={{ fontSize: "17px", fontWeight: 500, color: "#F2F0F3" }}>{act.name}</span>
+                      <span
+                        style={{
+                          fontFamily: "var(--font-dm-sans)",
+                          fontSize: "11px",
+                          letterSpacing: ".08em",
+                          color: "#A29FA8",
+                          fontVariantNumeric: "tabular-nums",
+                          flexShrink: 0,
+                        }}
+                      >
+                        {act.time}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              {/* ── FAQs ── */}
+              {FAQS.length > 0 && (
+                <div style={{ display: "flex", flexDirection: "column" }}>
+                  <span style={{ ...LABEL, paddingBottom: "10px", borderBottom: BORDER }}>FAQs</span>
+                  {FAQS.map((faq, i) => (
+                    <div key={i} style={{ borderBottom: BORDER }}>
+                      <button
+                        onClick={() => setOpenFaq(openFaq === i ? -1 : i)}
+                        style={{
+                          width: "100%",
+                          minHeight: "52px",
+                          display: "flex",
+                          alignItems: "center",
+                          justifyContent: "space-between",
+                          gap: "12px",
+                          background: "transparent",
+                          border: 0,
+                          color: "#F2F0F3",
+                          fontFamily: "var(--font-dm-sans)",
+                          fontSize: "15px",
+                          fontWeight: 500,
+                          textAlign: "left",
+                          padding: 0,
+                          cursor: "pointer",
+                        }}
+                      >
+                        {faq.q}
+                        <span style={{ fontSize: "18px", color: "#A29FA8", flexShrink: 0 }}>
+                          {openFaq === i ? "\u2212" : "+"}
+                        </span>
+                      </button>
+                      {openFaq === i && (
+                        <p
+                          style={{
+                            margin: "0 0 14px",
+                            fontSize: "14px",
+                            lineHeight: 1.6,
+                            color: "#C8C5CD",
+                          }}
+                        >
+                          {faq.a}
+                        </p>
+                      )}
+                    </div>
+                  ))}
+                  <a
+                    href="#"
+                    style={{
+                      padding: "14px 0 0",
+                      fontSize: "14px",
+                      color: "#F2F0F3",
+                      textDecoration: "underline",
+                      textUnderlineOffset: "3px",
+                      textDecorationColor: "rgba(242,240,243,.35)",
+                    }}
+                  >
+                    Event terms
+                  </a>
+                </div>
+              )}
+            </div>
+          ) : (
+            <div style={{ padding: "60px 20px", textAlign: "center" }}>
+              <p style={{ color: "#A29FA8", fontSize: "14px" }}>Event not found</p>
+            </div>
+          )}
+        </main>
+
+        {/* ── Anchored bottom bar ── */}
+        {event && !event.isTicketingClosed && event.isUpcoming && !loading && (
+          <div
+            style={{
+              position: "fixed",
+              bottom: 0,
+              left: 0,
+              right: 0,
+              zIndex: 10,
+              background: "#0A090C",
+              borderTop: BORDER,
+              opacity: showTickets ? 0 : 1,
+              transform: showTickets ? "translateY(-24px)" : "none",
+              transition: "opacity .2s ease, transform .34s cubic-bezier(.2,.9,.1,1)",
+            }}
+          >
+            <div
+              style={{
+                height: "84px",
+                padding: "0 16px 0 20px",
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "space-between",
+                gap: "12px",
+                paddingBottom: "env(safe-area-inset-bottom)",
+              }}
+            >
+              <div style={{ display: "flex", flexDirection: "column", gap: "2px" }}>
+                {priceDisplay && (
+                  <span style={{ fontSize: "18px", fontWeight: 600, color: "#F2F0F3", fontVariantNumeric: "tabular-nums" }}>
+                    {priceDisplay}{" "}
+                    <span style={{ fontSize: "14px", fontWeight: 400, color: "#C8C5CD" }}>onwards</span>
+                  </span>
+                )}
+                <span style={{ fontSize: "12px", color: "#A29FA8" }}>+ fees &amp; GST</span>
+              </div>
+              <button
+                onClick={() => {
+                  track("get_tickets_bottom_bar_clicked", { event_id: id });
+                  setShowTickets(true);
+                }}
+                style={{
+                  height: "52px",
+                  borderRadius: "2px",
+                  background: "#F2F0F3",
+                  border: "none",
+                  color: "#0A090C",
+                  fontFamily: "var(--font-dm-sans)",
+                  fontSize: "16px",
+                  fontWeight: 600,
+                  padding: "0 18px",
+                  cursor: "pointer",
+                  display: "flex",
+                  alignItems: "center",
+                  gap: "10px",
+                }}
+              >
+                Get tickets
+              </button>
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* ── Ticket selection bottom sheet ── */}
+      {event && pricing && (
+        <TicketBottomSheet
+          open={showTickets}
+          onClose={() => setShowTickets(false)}
+          event={event}
+          pricing={pricing}
+        />
+      )}
+
+      <ProfileSidebar
+        open={sidebarOpen}
+        onClose={() => setSidebarOpen(false)}
+        onLoginClick={() => setAuthSheetOpen(true)}
+      />
+      <AuthBottomSheet
+        open={authSheetOpen}
+        onClose={() => setAuthSheetOpen(false)}
+        onSuccess={() => {
+          setAuthSheetOpen(false);
+          setSidebarOpen(false);
+          window.location.reload();
+        }}
+      />
+    </>
+  );
+}

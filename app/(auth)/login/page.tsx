@@ -2,10 +2,10 @@
 
 import { useRef, useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
-import { AnimatePresence, motion } from "framer-motion";
+import { motion } from "framer-motion";
 import { track, identify } from "@/lib/analytics";
 
-type Phase = "email" | "otp";
+type Phase = "email" | "otp" | "profile";
 
 function isValidEmail(email: string) {
   return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
@@ -22,6 +22,12 @@ export default function LoginPage() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const otpRefs = useRef<(HTMLInputElement | null)[]>([]);
+
+  // Profile phase state
+  const [profileName, setProfileName] = useState("");
+  const [profilePhone, setProfilePhone] = useState("");
+  const [profileDob, setProfileDob] = useState("");
+  const [profileError, setProfileError] = useState("");
 
   // Countdown timer
   useEffect(() => {
@@ -75,8 +81,7 @@ export default function LoginPage() {
   async function handleResend() {
     if (!canResend) return;
     setOtp(Array(6).fill(""));
-    setPhase("email");
-    setTimeout(() => setPhase("otp"), 50);
+    setError("");
     await handleSendOtp();
   }
 
@@ -101,13 +106,50 @@ export default function LoginPage() {
       track("login_completed", { is_new_user: data.is_new_user });
       fetch("/api/auth/me").then((r) => r.json()).then((u) => { if (u?.email) identify(u.email); }).catch(() => {});
       if (data.is_new_user) {
-        router.push(`/complete-profile?email=${encodeURIComponent(email)}`);
+        setPhase("profile");
       } else {
         router.push("/events");
       }
     } catch {
       track("login_failed", { reason: "network", email });
       setError("Network error. Please try again.");
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  async function handleCompleteProfile() {
+    if (!profileName.trim() || !profileName.trim().includes(" ")) {
+      setProfileError("Please enter your full name (first and last)");
+      return;
+    }
+    const digits = profilePhone.replace(/\D/g, "");
+    if (digits.length < 5 || digits.length > 15) {
+      setProfileError("Please enter a valid phone number");
+      return;
+    }
+    setProfileError("");
+    setLoading(true);
+    try {
+      const res = await fetch("/api/auth/complete-profile", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          name: profileName.trim(),
+          phone_number: "+91" + digits,
+          ...(profileDob ? { date_of_birth: profileDob } : {}),
+          email,
+        }),
+      });
+      if (!res.ok) {
+        const data = await res.json();
+        setProfileError(data?.error ?? "Failed to save profile");
+        return;
+      }
+      track("profile_completed", { email });
+      router.push("/events");
+    } catch {
+      setProfileError("Network error. Please try again.");
     } finally {
       setLoading(false);
     }
@@ -121,6 +163,13 @@ export default function LoginPage() {
     if (digit && index < 5) {
       otpRefs.current[index + 1]?.focus();
     }
+    // Auto-submit when all 6 digits entered
+    if (digit && index === 5) {
+      const complete = next.every((d) => d !== "");
+      if (complete) {
+        setTimeout(() => handleVerifyOtp(), 100);
+      }
+    }
   }
 
   function handleOtpKeyDown(index: number, e: React.KeyboardEvent<HTMLInputElement>) {
@@ -129,217 +178,428 @@ export default function LoginPage() {
     }
   }
 
-  const otpComplete = otp.every((d) => d !== "");
+  function handleOtpPaste(e: React.ClipboardEvent<HTMLInputElement>) {
+    e.preventDefault();
+    const pasted = e.clipboardData.getData("text").replace(/\D/g, "").slice(0, 6);
+    if (pasted.length === 0) return;
+    const next = [...otp];
+    for (let i = 0; i < pasted.length; i++) {
+      next[i] = pasted[i];
+    }
+    setOtp(next);
+    const focusIdx = Math.min(pasted.length, 5);
+    otpRefs.current[focusIdx]?.focus();
+    if (pasted.length === 6) {
+      setTimeout(() => handleVerifyOtp(), 100);
+    }
+  }
 
-  const cardHeightEmail = 203;
-  const cardHeightOtp = 300;
+  const INPUT_STYLE: React.CSSProperties = {
+    width: "100%",
+    height: "52px",
+    background: "transparent",
+    border: "1px solid rgba(255,255,255,.15)",
+    borderRadius: "2px",
+    color: "#F2F0F3",
+    fontSize: "15px",
+    fontFamily: "var(--font-dm-sans)",
+    outline: "none",
+    padding: "0 16px",
+    boxSizing: "border-box",
+  };
 
   return (
-    <div className="relative min-h-dvh flex flex-col items-center">
-      {/* HMO Logo */}
-      {/* eslint-disable-next-line @next/next/no-img-element */}
-      <img
-        src="/hmo-logo.png"
-        alt="HMO"
-        width={116}
-        height={65}
-        style={{ position: "absolute", left: "50%", transform: "translateX(-50%)", top: "131px" }}
-      />
-
-      {/* Glass card */}
-      <div style={{ position: "absolute", top: "205px", left: "50%", transform: "translateX(-50%)" }}>
-        <motion.div
-          className="glass"
-          style={{ width: "292px", borderRadius: "18px", overflow: "visible", position: "relative" }}
-          animate={{ height: phase === "otp" ? cardHeightOtp : cardHeightEmail }}
-          initial={{ height: cardHeightEmail }}
-          transition={{ duration: 0.3, ease: "easeInOut" }}
-        >
-          <div style={{ padding: "24px 20px 32px" }}>
-            {/* Description */}
-            <p
-              style={{
-                fontFamily: "var(--font-dm-sans)",
-                fontSize: "14px",
-                color: "rgba(255,255,255,0.8)",
-                marginBottom: "20px",
-                textAlign: "center",
-              }}
-            >
-              Add your email to verify
-            </p>
-
-            {/* Email input */}
-            <input
-              type="email"
-              autoComplete="email"
-              autoCapitalize="none"
-              autoCorrect="off"
-              placeholder="you@example.com"
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              disabled={phase === "otp"}
-              onKeyDown={(e) => e.key === "Enter" && phase === "email" && handleSendOtp()}
-              style={{
-                width: "100%",
-                background: "transparent",
-                border: "none",
-                borderBottom: "1px dashed rgba(255,255,255,0.4)",
-                color: "#ffffff",
-                fontSize: "14px",
-                fontFamily: "var(--font-dm-sans)",
-                outline: "none",
-                paddingBottom: "6px",
-                opacity: phase === "otp" ? 0.5 : 1,
-                boxSizing: "border-box",
-              }}
-            />
-            {emailError && (
-              <p style={{ color: "#ff6b6b", fontSize: "12px", marginTop: "4px", fontFamily: "var(--font-dm-sans)" }}>
-                {emailError}
-              </p>
-            )}
-
-            {/* OTP section — animated */}
-            <AnimatePresence>
-              {phase === "otp" && (
-                <motion.div
-                  initial={{ opacity: 0 }}
-                  animate={{ opacity: 1 }}
-                  exit={{ opacity: 0 }}
-                  transition={{ duration: 0.25, delay: 0.15 }}
-                >
-                  {/* Edit email */}
-                  <button
-                    onClick={() => {
-                      setPhase("email");
-                      setOtp(Array(6).fill(""));
-                      setError("");
-                    }}
-                    style={{
-                      background: "none",
-                      border: "none",
-                      color: "rgba(255,255,255,0.6)",
-                      fontSize: "12px",
-                      fontFamily: "var(--font-dm-sans)",
-                      cursor: "pointer",
-                      marginTop: "10px",
-                      padding: 0,
-                      textDecoration: "underline",
-                    }}
-                  >
-                    Edit email
-                  </button>
-
-                  {/* OTP boxes */}
-                  <div style={{ display: "flex", gap: "6px", marginTop: "20px", justifyContent: "center" }}>
-                    {otp.map((digit, i) => (
-                      <input
-                        key={i}
-                        ref={(el) => { otpRefs.current[i] = el; }}
-                        type="text"
-                        inputMode="numeric"
-                        autoComplete="one-time-code"
-                        maxLength={1}
-                        value={digit}
-                        onChange={(e) => handleOtpChange(i, e.target.value)}
-                        onKeyDown={(e) => handleOtpKeyDown(i, e)}
-                        style={{
-                          width: "35px",
-                          height: "44px",
-                          textAlign: "center",
-                          background: "transparent",
-                          border: "1px solid rgba(255,255,255,0.18)",
-                          borderRadius: "8px",
-                          color: "#ffffff",
-                          fontSize: "18px",
-                          fontFamily: "var(--font-dm-sans)",
-                          outline: "none",
-                        }}
-                      />
-                    ))}
-                  </div>
-
-                  {/* Resend */}
-                  <div style={{ textAlign: "center", marginTop: "12px" }}>
-                    {canResend ? (
-                      <button
-                        onClick={handleResend}
-                        style={{
-                          background: "none",
-                          border: "none",
-                          color: "rgba(255,255,255,0.8)",
-                          fontSize: "13px",
-                          fontFamily: "var(--font-dm-sans)",
-                          cursor: "pointer",
-                          textDecoration: "underline",
-                        }}
-                      >
-                        Resend OTP
-                      </button>
-                    ) : (
-                      <span
-                        style={{
-                          color: "rgba(255,255,255,0.45)",
-                          fontSize: "13px",
-                          fontFamily: "var(--font-dm-sans)",
-                        }}
-                      >
-                        Resend in {countdown}s
-                      </span>
-                    )}
-                  </div>
-                </motion.div>
-              )}
-            </AnimatePresence>
-
-            {/* Error */}
-            {error && (
-              <p style={{ color: "#ff6b6b", fontSize: "12px", marginTop: "8px", textAlign: "center", fontFamily: "var(--font-dm-sans)" }}>
-                {error}
-              </p>
-            )}
-          </div>
-
-          {/* Arrow button — overlaps card bottom edge */}
-          <button
-            onClick={phase === "email" ? handleSendOtp : handleVerifyOtp}
-            disabled={loading || (phase === "otp" && !otpComplete)}
-            className="glass"
-            style={{
-              position: "absolute",
-              bottom: "-32px",
-              left: "50%",
-              transform: "translateX(-50%)",
-              width: "64px",
-              height: "64px",
-              borderRadius: "50%",
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "center",
-              cursor: (phase === "otp" && !otpComplete) || loading ? "not-allowed" : "pointer",
-              opacity: (phase === "otp" && !otpComplete) || loading ? 0.4 : 1,
-              transition: "opacity 0.2s",
-            }}
-          >
-            {loading ? (
-              <svg
-                width="22"
-                height="22"
-                viewBox="0 0 22 22"
-                fill="none"
-                style={{ animation: "spin 0.8s linear infinite" }}
-              >
-                <circle cx="11" cy="11" r="9" stroke="rgba(255,255,255,0.3)" strokeWidth="2" />
-                <path d="M11 2a9 9 0 0 1 9 9" stroke="#ffffff" strokeWidth="2" strokeLinecap="round" />
-              </svg>
-            ) : (
-              // eslint-disable-next-line @next/next/no-img-element
-              <img src="/arrow-right.png" alt="Continue" width={24} height={24} />
-            )}
-          </button>
-        </motion.div>
+    <div
+      style={{
+        minHeight: "100dvh",
+        backgroundColor: "#0A090C",
+        display: "flex",
+        flexDirection: "column",
+        justifyContent: "flex-end",
+      }}
+    >
+      {/* Logo area — centered in the top portion */}
+      <div
+        style={{
+          flex: 1,
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
+        }}
+      >
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img
+          src="/hmo-logo.png"
+          alt="HMO"
+          width={116}
+          height={65}
+        />
       </div>
+
+      {/* Bottom sheet — pinned to bottom */}
+      <motion.div
+        initial={{ y: 40, opacity: 0 }}
+        animate={{ y: 0, opacity: 1 }}
+        transition={{ duration: 0.4, ease: [0.2, 0.9, 0.1, 1] }}
+        style={{
+          background: "#0A090C",
+          borderTop: "1px solid rgba(255,255,255,.1)",
+          borderRadius: "12px 12px 0 0",
+          paddingBottom: "max(24px, env(safe-area-inset-bottom))",
+        }}
+      >
+        {/* Drag handle */}
+        <div style={{ display: "flex", justifyContent: "center", padding: "12px 0 4px" }}>
+          <div style={{ width: "36px", height: "4px", borderRadius: "2px", background: "rgba(255,255,255,0.2)" }} />
+        </div>
+
+        <div style={{ padding: "8px 20px 0" }}>
+          {phase === "email" ? (
+            <>
+              <h2
+                style={{
+                  fontFamily: "var(--font-dm-sans)",
+                  fontSize: "32px",
+                  fontWeight: 800,
+                  color: "#F2F0F3",
+                  margin: "0 0 8px",
+                  lineHeight: 1,
+                  textTransform: "uppercase",
+                }}
+              >
+                Confirm your email
+              </h2>
+              <p
+                style={{
+                  fontFamily: "var(--font-dm-sans)",
+                  fontSize: "14px",
+                  fontWeight: 400,
+                  color: "rgba(255,255,255,0.5)",
+                  margin: "0 0 28px",
+                }}
+              >
+                {"We'll send a 6-digit code to verify you."}
+              </p>
+
+              <p
+                style={{
+                  fontFamily: "var(--font-dm-sans)",
+                  fontSize: "11px",
+                  fontWeight: 400,
+                  color: "#A29FA8",
+                  letterSpacing: "0.14em",
+                  textTransform: "uppercase",
+                  margin: "0 0 8px",
+                }}
+              >
+                Email
+              </p>
+
+              <input
+                type="email"
+                autoComplete="email"
+                autoCapitalize="none"
+                autoCorrect="off"
+                placeholder="name@email.com"
+                value={email}
+                onChange={(e) => { setEmail(e.target.value); setEmailError(""); }}
+                onKeyDown={(e) => e.key === "Enter" && handleSendOtp()}
+                style={INPUT_STYLE}
+              />
+              {emailError && (
+                <p style={{ color: "#ff6b6b", fontSize: "12px", marginTop: "6px", fontFamily: "var(--font-dm-sans)" }}>
+                  {emailError}
+                </p>
+              )}
+              {error && (
+                <p style={{ color: "#ff6b6b", fontSize: "12px", marginTop: "6px", fontFamily: "var(--font-dm-sans)" }}>
+                  {error}
+                </p>
+              )}
+
+              <button
+                onClick={handleSendOtp}
+                disabled={loading}
+                style={{
+                  width: "100%",
+                  height: "52px",
+                  marginTop: "16px",
+                  borderRadius: "2px",
+                  border: "1px solid rgba(255,255,255,.15)",
+                  background: "transparent",
+                  color: "#F2F0F3",
+                  fontFamily: "var(--font-dm-sans)",
+                  fontSize: "15px",
+                  fontWeight: 500,
+                  cursor: loading ? "not-allowed" : "pointer",
+                  opacity: loading ? 0.5 : 1,
+                }}
+              >
+                {loading ? "Sending..." : "Send code"}
+              </button>
+            </>
+          ) : phase === "otp" ? (
+            <>
+              <h2
+                style={{
+                  fontFamily: "var(--font-dm-sans)",
+                  fontSize: "32px",
+                  fontWeight: 800,
+                  color: "#F2F0F3",
+                  margin: "0 0 8px",
+                  lineHeight: 1,
+                  textTransform: "uppercase",
+                }}
+              >
+                Enter the code
+              </h2>
+              <p
+                style={{
+                  fontFamily: "var(--font-dm-sans)",
+                  fontSize: "14px",
+                  fontWeight: 400,
+                  color: "rgba(255,255,255,0.5)",
+                  margin: "0 0 28px",
+                }}
+              >
+                Sent to {email}
+              </p>
+
+              <div style={{ display: "flex", gap: "8px" }}>
+                {otp.map((digit, i) => (
+                  <input
+                    key={i}
+                    ref={(el) => { otpRefs.current[i] = el; }}
+                    type="text"
+                    inputMode="numeric"
+                    autoComplete={i === 0 ? "one-time-code" : "off"}
+                    maxLength={1}
+                    value={digit}
+                    onChange={(e) => handleOtpChange(i, e.target.value)}
+                    onKeyDown={(e) => handleOtpKeyDown(i, e)}
+                    onPaste={i === 0 ? handleOtpPaste : undefined}
+                    style={{
+                      flex: 1,
+                      minWidth: 0,
+                      height: "52px",
+                      textAlign: "center",
+                      background: "transparent",
+                      border: `1px solid ${digit ? "rgba(255,255,255,.4)" : "rgba(255,255,255,.15)"}`,
+                      borderRadius: "2px",
+                      color: "#F2F0F3",
+                      fontSize: "20px",
+                      fontFamily: "var(--font-dm-sans)",
+                      fontWeight: 600,
+                      outline: "none",
+                      caretColor: "#F2F0F3",
+                    }}
+                  />
+                ))}
+              </div>
+
+              {error && (
+                <p style={{ color: "#ff6b6b", fontSize: "12px", marginTop: "8px", fontFamily: "var(--font-dm-sans)" }}>
+                  {error}
+                </p>
+              )}
+
+              <div
+                style={{
+                  display: "flex",
+                  justifyContent: "space-between",
+                  alignItems: "center",
+                  marginTop: "16px",
+                }}
+              >
+                <span
+                  style={{
+                    fontFamily: "var(--font-dm-sans)",
+                    fontSize: "13px",
+                    fontWeight: 400,
+                    color: "rgba(255,255,255,0.35)",
+                  }}
+                >
+                  {loading ? "Verifying..." : canResend ? (
+                    <button
+                      onClick={handleResend}
+                      style={{
+                        background: "none",
+                        border: "none",
+                        color: "rgba(255,255,255,0.5)",
+                        fontSize: "13px",
+                        fontFamily: "var(--font-dm-sans)",
+                        cursor: "pointer",
+                        padding: 0,
+                        textDecoration: "underline",
+                      }}
+                    >
+                      Resend code
+                    </button>
+                  ) : `Resend in ${countdown}s`}
+                </span>
+                <button
+                  onClick={() => {
+                    setPhase("email");
+                    setOtp(Array(6).fill(""));
+                    setError("");
+                  }}
+                  style={{
+                    background: "none",
+                    border: "none",
+                    color: "#F2F0F3",
+                    fontSize: "13px",
+                    fontFamily: "var(--font-dm-sans)",
+                    fontWeight: 400,
+                    cursor: "pointer",
+                    padding: 0,
+                    textDecoration: "underline",
+                  }}
+                >
+                  Change email
+                </button>
+              </div>
+            </>
+          ) : (
+            /* ── Profile completion phase ── */
+            <>
+              <h2
+                style={{
+                  fontFamily: "var(--font-dm-sans)",
+                  fontSize: "32px",
+                  fontWeight: 800,
+                  color: "#F2F0F3",
+                  margin: "0 0 8px",
+                  lineHeight: 1,
+                  textTransform: "uppercase",
+                }}
+              >
+                New here?
+              </h2>
+              <p
+                style={{
+                  fontFamily: "var(--font-dm-sans)",
+                  fontSize: "14px",
+                  fontWeight: 400,
+                  color: "rgba(255,255,255,0.5)",
+                  margin: "0 0 28px",
+                }}
+              >
+                Just a few details for your booking.
+              </p>
+
+              <p
+                style={{
+                  fontFamily: "var(--font-dm-sans)",
+                  fontSize: "11px",
+                  fontWeight: 400,
+                  color: "#A29FA8",
+                  letterSpacing: "0.14em",
+                  textTransform: "uppercase",
+                  margin: "0 0 8px",
+                }}
+              >
+                Full name
+              </p>
+              <input
+                type="text"
+                autoComplete="name"
+                placeholder="First and last name"
+                value={profileName}
+                onChange={(e) => { setProfileName(e.target.value); setProfileError(""); }}
+                style={INPUT_STYLE}
+              />
+
+              <p
+                style={{
+                  fontFamily: "var(--font-dm-sans)",
+                  fontSize: "11px",
+                  fontWeight: 400,
+                  color: "#A29FA8",
+                  letterSpacing: "0.14em",
+                  textTransform: "uppercase",
+                  margin: "16px 0 8px",
+                }}
+              >
+                WhatsApp number
+              </p>
+              <div style={{ display: "flex", gap: "8px" }}>
+                <div
+                  style={{
+                    height: "52px",
+                    padding: "0 12px",
+                    display: "flex",
+                    alignItems: "center",
+                    border: "1px solid rgba(255,255,255,.15)",
+                    borderRadius: "2px",
+                    color: "#A29FA8",
+                    fontSize: "15px",
+                    fontFamily: "var(--font-dm-sans)",
+                    flexShrink: 0,
+                  }}
+                >
+                  +91
+                </div>
+                <input
+                  type="tel"
+                  inputMode="numeric"
+                  autoComplete="tel"
+                  placeholder="Phone number"
+                  value={profilePhone}
+                  onChange={(e) => { setProfilePhone(e.target.value.replace(/\D/g, "").slice(0, 10)); setProfileError(""); }}
+                  style={{ ...INPUT_STYLE, flex: 1 }}
+                />
+              </div>
+
+              <p
+                style={{
+                  fontFamily: "var(--font-dm-sans)",
+                  fontSize: "11px",
+                  fontWeight: 400,
+                  color: "#A29FA8",
+                  letterSpacing: "0.14em",
+                  textTransform: "uppercase",
+                  margin: "16px 0 8px",
+                }}
+              >
+                Date of birth (optional)
+              </p>
+              <input
+                type="date"
+                value={profileDob}
+                onChange={(e) => setProfileDob(e.target.value)}
+                style={{ ...INPUT_STYLE, colorScheme: "dark" }}
+              />
+
+              {profileError && (
+                <p style={{ color: "#ff6b6b", fontSize: "12px", marginTop: "8px", fontFamily: "var(--font-dm-sans)" }}>
+                  {profileError}
+                </p>
+              )}
+
+              <button
+                onClick={handleCompleteProfile}
+                disabled={loading}
+                style={{
+                  width: "100%",
+                  height: "52px",
+                  marginTop: "16px",
+                  borderRadius: "2px",
+                  border: "1px solid rgba(255,255,255,.15)",
+                  background: "transparent",
+                  color: "#F2F0F3",
+                  fontFamily: "var(--font-dm-sans)",
+                  fontSize: "15px",
+                  fontWeight: 500,
+                  cursor: loading ? "not-allowed" : "pointer",
+                  opacity: loading ? 0.5 : 1,
+                }}
+              >
+                {loading ? "Saving..." : "Let's go"}
+              </button>
+            </>
+          )}
+        </div>
+      </motion.div>
     </div>
   );
 }

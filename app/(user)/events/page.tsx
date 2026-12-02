@@ -1,18 +1,10 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { motion, AnimatePresence } from "framer-motion";
 import Link from "next/link";
 import { track, identify } from "@/lib/analytics";
-
-interface User {
-  id: string;
-  email: string;
-  name: string | null;
-  phoneNumber: string | null;
-  dateOfBirth: string | null;
-  isAdmin: boolean;
-}
+import ProfileSidebar from "@/app/components/ProfileSidebar";
+import AuthBottomSheet from "@/app/components/AuthBottomSheet";
 
 interface Event {
   id: string;
@@ -20,14 +12,14 @@ interface Event {
   description: string | null;
   eventDate: string;
   venue: string | null;
+  location: string | null;
   backgroundImageUrl: string | null;
   youtubeUrl: string | null;
-  razorpayItemId: string | null;
   isTicketingClosed: boolean;
   isUpcoming: boolean;
-  createdAt: string;
   isAllowed: boolean;
   isBooked: boolean;
+  defaultTicketPrice: number | null;
 }
 
 interface EventsData {
@@ -35,370 +27,367 @@ interface EventsData {
   past: Event[];
 }
 
-function ProfileField({ label, value }: { label: string; value: string }) {
-  return (
-    <div>
-      <p
-        style={{
-          fontFamily: "var(--font-dm-sans)",
-          fontSize: "11px",
-          color: "rgba(255,255,255,0.5)",
-          margin: "0 0 4px",
-          textTransform: "uppercase",
-          letterSpacing: "0.08em",
-        }}
-      >
-        {label}
-      </p>
-      <p
-        style={{
-          fontFamily: "var(--font-dm-sans)",
-          fontSize: "16px",
-          color: "white",
-          margin: 0,
-          wordBreak: "break-all",
-        }}
-      >
-        {value}
-      </p>
-    </div>
-  );
+function formatEventMeta(event: Event) {
+  const d = new Date(event.eventDate);
+  const day = d.toLocaleDateString("en-IN", { weekday: "short" });
+  const date = d.getDate();
+  const month = d.toLocaleDateString("en-IN", { month: "short" });
+  const time = d
+    .toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit", hour12: true })
+    .toUpperCase();
+  const venue = event.venue ?? "";
+  const loc = event.location ?? "";
+  const venuePart = [venue, loc].filter(Boolean).join(", ");
+  const parts = [`${day} ${date} ${month}`, time, venuePart].filter(Boolean);
+  return parts.join(" \u00B7 ");
 }
 
-function ProfilePopup({ user, onClose }: { user: User; onClose: () => void }) {
-  const dob = user.dateOfBirth
-    ? new Date(user.dateOfBirth).toLocaleDateString("en-IN")
-    : "—";
+function getStatusBadge(event: Event) {
+  if (event.isBooked) {
+    return { label: "You\u2019re going", dotColor: "#5BF29B" };
+  }
+  if (event.isTicketingClosed) {
+    return { label: "Sold out", dotColor: "#A29FA8" };
+  }
+  return { label: "Tickets live now", dotColor: "#5BF29B" };
+}
+
+function extractYouTubeId(url: string): string | null {
+  try {
+    const u = new URL(url);
+    if (u.hostname.includes("youtu.be")) return u.pathname.slice(1).split("/")[0];
+    if (u.hostname.includes("youtube.com")) return u.searchParams.get("v");
+  } catch { /* ignore */ }
+  return null;
+}
+
+function VideoModal({ youtubeUrl, title, subtitle, onClose }: { youtubeUrl: string; title: string; subtitle: string; onClose: () => void }) {
+  const videoId = extractYouTubeId(youtubeUrl);
+  if (!videoId) return null;
 
   return (
-    <motion.div
-      initial={{ opacity: 0 }}
-      animate={{ opacity: 1 }}
-      exit={{ opacity: 0 }}
+    <div
       style={{
         position: "fixed",
         inset: 0,
-        background: "rgba(0,0,0,0.7)",
-        zIndex: 50,
-        display: "flex",
-        alignItems: "flex-end",
+        zIndex: 100,
+        background: "#0A090C",
       }}
-      onClick={onClose}
     >
-      <motion.div
-        initial={{ y: "100%" }}
-        animate={{ y: 0 }}
-        exit={{ y: "100%" }}
-        transition={{ type: "spring", damping: 30, stiffness: 300 }}
-        onClick={(e) => e.stopPropagation()}
+      {/* Top bar with close */}
+      <div
         style={{
-          width: "100%",
-          background: "rgba(255,255,255,0.08)",
-          backdropFilter: "blur(32px)",
-          WebkitBackdropFilter: "blur(32px)",
-          border: "1px solid rgba(255,255,255,0.15)",
-          borderRadius: "24px 24px 0 0",
-          padding: "32px 28px 52px",
-          position: "relative",
+          height: "56px",
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "space-between",
+          padding: "0 16px",
         }}
       >
         <button
           onClick={onClose}
-          aria-label="Close profile"
           style={{
-            position: "absolute",
-            top: "16px",
-            right: "16px",
-            background: "rgba(255,255,255,0.1)",
-            border: "1px solid rgba(255,255,255,0.15)",
-            color: "white",
-            width: "32px",
-            height: "32px",
+            width: "44px",
+            height: "44px",
             borderRadius: "50%",
+            background: "rgba(255,255,255,.08)",
+            border: "none",
+            color: "#F2F0F3",
             fontSize: "20px",
             cursor: "pointer",
             display: "flex",
             alignItems: "center",
             justifyContent: "center",
-            lineHeight: 1,
           }}
         >
-          ×
+          &larr;
         </button>
-        <h2
-          style={{
-            fontFamily: "var(--font-dm-sans)",
-            fontWeight: 700,
-            fontSize: "20px",
-            color: "white",
-            margin: "0 0 28px",
-          }}
-        >
-          Profile
-        </h2>
-        <div style={{ display: "flex", flexDirection: "column", gap: "20px" }}>
-          <ProfileField label="Full Name" value={user.name ?? "—"} />
-          <ProfileField label="Email" value={user.email} />
-          <ProfileField label="Phone Number" value={user.phoneNumber ?? "—"} />
-          <ProfileField label="Date of Birth" value={dob} />
-        </div>
-      </motion.div>
-    </motion.div>
-  );
-}
-
-function UpcomingCard({ event, isAuthenticated }: { event: Event; isAuthenticated: boolean }) {
-  const isClickable = !event.isBooked && !event.isTicketingClosed;
-  const href = !isAuthenticated
-    ? `/events/${event.id}/ticket`
-    : event.isAllowed
-    ? `/events/${event.id}/welcome`
-    : `/waitlist?event=${event.id}`;
-
-  const pillLabel = event.isBooked
-    ? "Booked ✓"
-    : event.isTicketingClosed
-    ? "Sold Out"
-    : !isAuthenticated
-    ? "Buy ticket"
-    : event.isAllowed
-    ? "Buy ticket"
-    : "Register";
-
-  const pillStyle: React.CSSProperties = {
-    display: "block",
-    padding: "10px 16px",
-    borderRadius: "20px",
-    backdropFilter: "blur(1px)",
-    WebkitBackdropFilter: "blur(2px)",
-    border: "0.5px solid rgba(255,255,255,0.1)",
-    fontFamily: "var(--font-dm-sans)",
-    fontSize: "13px",
-    fontWeight: 400,
-    whiteSpace: "nowrap" as const,
-    color: !isClickable ? "rgba(255,255,255,0.4)" : "white",
-    opacity: !isClickable ? 0.5 : 1,
-  };
-
-  const cardInner = (
-    <div
-      style={{
-        width: "292px",
-        height: "258px",
-        borderRadius: "18px",
-        backgroundImage: event.backgroundImageUrl
-          ? `url('${event.backgroundImageUrl}')`
-          : "none",
-        backgroundColor: "#120830",
-        backgroundSize: "cover",
-        backgroundPosition: "center",
-        position: "relative",
-        overflow: "hidden",
-        flexShrink: 0,
-        cursor: isClickable ? "pointer" : "default",
-      }}
-    >
-      {/* Dark gradient overlay */}
-      <div
-        style={{
-          position: "absolute",
-          inset: 0,
-          background:
-            "linear-gradient(to bottom, rgba(0,0,0,0.2) 0%, rgba(0,0,0,0.7) 100%)",
-        }}
-      />
-
-      {/* UPCOMING tag - top left */}
-      <div style={{ position: "absolute", top: "12px", left: "12px" }}>
         <span
           style={{
             fontFamily: "var(--font-dm-sans)",
-            fontSize: "10px",
-            fontWeight: 700,
-            color: "rgba(255,255,255,0.9)",
-            letterSpacing: "0.08em",
-            background: "rgba(255,255,255,0.06)",
-            backdropFilter: "blur(8px)",
-            WebkitBackdropFilter: "blur(8px)",
-            border: "0.5px solid rgba(255,255,255,0.3)",
-            borderRadius: "20px",
-            padding: "4px 10px",
+            fontSize: "11px",
+            fontWeight: 400,
+            color: "#A29FA8",
+            letterSpacing: "0.14em",
+            textTransform: "uppercase",
           }}
         >
-          UPCOMING
-          <span style={{ opacity: 0.5, margin: "0 6px" }}>|</span>
-          {new Date(event.eventDate).toLocaleDateString("en-IN", { day: "numeric", month: "short" })}
+          Set
         </span>
+        <div style={{ width: "44px" }} />
       </div>
 
-      {/* Title + venue */}
+      {/* YouTube embed — full width, no overflow hidden on parent */}
       <div
         style={{
-          position: "absolute",
-          inset: 0,
-          display: "flex",
-          flexDirection: "column",
-          alignItems: "center",
-          justifyContent: "center",
-          padding: "0 16px",
+          width: "100%",
+          position: "relative",
+          paddingTop: "56.25%",
+          background: "#000",
         }}
       >
-        <div>
-          <p
-            style={{
-              fontFamily: "var(--font-jersey)",
-              fontSize: "50px",
-              color: "white",
-              margin: 0,
-              whiteSpace: "nowrap",
-              lineHeight: 0.7,
-            }}
-          >
-            {event.title}
-          </p>
-          {event.venue && (
-            <p
-              style={{
-                fontFamily: "var(--font-jersey)",
-                fontSize: "15px",
-                color: "rgba(255,255,255,0.8)",
-                margin: "0 0 0",
-                textAlign: "right",
-              }}
-            >
-              at {event.venue}
-            </p>
-          )}
-        </div>
+        <iframe
+          src={`https://www.youtube.com/embed/${videoId}?autoplay=1&playsinline=1&rel=0&modestbranding=1&fs=1`}
+          title={title}
+          allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share; fullscreen"
+          allowFullScreen
+          style={{
+            position: "absolute",
+            top: 0,
+            left: 0,
+            width: "100%",
+            height: "100%",
+            border: "none",
+          }}
+        />
       </div>
 
-      {/* CTA pill */}
-      <div style={{ position: "absolute", bottom: "12px", right: "12px" }}>
-        <div style={pillStyle}>{pillLabel}</div>
+      {/* Video info */}
+      <div style={{ padding: "16px 20px" }}>
+        <p
+          style={{
+            fontFamily: "var(--font-dm-sans)",
+            fontSize: "18px",
+            fontWeight: 600,
+            color: "#F2F0F3",
+            margin: "0 0 4px",
+          }}
+        >
+          {title}
+        </p>
+        <p
+          style={{
+            fontFamily: "var(--font-dm-sans)",
+            fontSize: "13px",
+            fontWeight: 400,
+            color: "#A29FA8",
+            margin: 0,
+          }}
+        >
+          {subtitle}
+        </p>
       </div>
+
+      {/* Fullscreen CSS — when YouTube goes fullscreen the iframe expands to fill the viewport */}
+      <style>{`
+        iframe:-webkit-full-screen {
+          position: fixed !important;
+          top: 0 !important;
+          left: 0 !important;
+          width: 100vw !important;
+          height: 100vh !important;
+          z-index: 9999 !important;
+        }
+        iframe:fullscreen {
+          position: fixed !important;
+          top: 0 !important;
+          left: 0 !important;
+          width: 100vw !important;
+          height: 100vh !important;
+          z-index: 9999 !important;
+        }
+      `}</style>
     </div>
-  );
-
-  if (!isClickable) return cardInner;
-
-  return (
-    <Link
-      href={href}
-      onClick={() => track("event_card_clicked", { event_id: event.id, type: "upcoming" })}
-      style={{ textDecoration: "none", display: "block" }}
-    >
-      {cardInner}
-    </Link>
   );
 }
 
-function PastEventCard({ event, onNoUrl }: { event: Event; onNoUrl: () => void }) {
+function formatEventSubtitle(event: Event) {
+  const parts: string[] = [];
+  if (event.venue) parts.push(event.venue);
+  if (event.location) parts.push(event.location);
+  return parts.join(", ");
+}
+
+function PastEventRow({ event, onPlay }: { event: Event; onPlay: (event: Event) => void }) {
+  const ytId = event.youtubeUrl ? extractYouTubeId(event.youtubeUrl) : null;
   const handleClick = () => {
-    track("event_card_clicked", { event_id: event.id, type: "past" });
-    if (event.youtubeUrl) window.open(event.youtubeUrl, "_blank");
-    else onNoUrl();
+    track("past_event_clicked", { event_id: event.id });
+    if (event.youtubeUrl) onPlay(event);
   };
 
   return (
     <button
       onClick={handleClick}
       style={{
-        width: "300px",
-        height: "47px",
-        borderRadius: "83px",
-        backgroundImage: event.backgroundImageUrl
-          ? `url('${event.backgroundImageUrl}')`
-          : "none",
-        backgroundColor: "#120830",
-        backgroundSize: "cover",
-        backgroundPosition: "center",
-        position: "relative",
-        overflow: "hidden",
-        cursor: "pointer",
+        display: "grid",
+        gridTemplateColumns: "128px minmax(0,1fr)",
+        gap: "14px",
+        padding: "14px 0",
+        borderBottom: "1px solid rgba(255,255,255,.12)",
+        background: "none",
         border: "none",
-        padding: 0,
-        flexShrink: 0,
-        display: "flex",
+        borderBlockEnd: "1px solid rgba(255,255,255,.12)",
+        cursor: event.youtubeUrl ? "pointer" : "default",
+        width: "100%",
+        textAlign: "left",
         alignItems: "center",
-        justifyContent: "center",
       }}
     >
+      {/* Thumbnail — use YouTube thumbnail if video available */}
       <div
         style={{
-          position: "absolute",
-          inset: 0,
-          background: "rgba(0,0,0,0.55)",
-        }}
-      />
-      <span
-        style={{
+          width: "128px",
+          aspectRatio: "16/9",
+          borderRadius: "2px",
+          overflow: "hidden",
           position: "relative",
-          fontFamily: "var(--font-dm-sans)",
-          fontSize: "14px",
-          color: "rgba(255,255,255,0.8)",
-          zIndex: 1,
+          backgroundColor: "rgba(255,255,255,0.06)",
         }}
       >
-        {event.title}
-      </span>
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img
+          src={ytId ? `https://img.youtube.com/vi/${ytId}/mqdefault.jpg` : (event.backgroundImageUrl ?? "")}
+          alt={event.title}
+          style={{
+            width: "100%",
+            height: "100%",
+            objectFit: "cover",
+            display: "block",
+          }}
+        />
+        {event.youtubeUrl && (
+          <div
+            style={{
+              position: "absolute",
+              bottom: "6px",
+              left: "6px",
+              width: "24px",
+              height: "24px",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              background: "rgba(0,0,0,0.55)",
+              borderRadius: "2px",
+            }}
+          >
+            <svg width="10" height="12" viewBox="0 0 10 12" fill="white">
+              <path d="M0 0l10 6-10 6V0z" />
+            </svg>
+          </div>
+        )}
+      </div>
+
+      {/* Info */}
+      <div style={{ display: "flex", flexDirection: "column", justifyContent: "center", gap: "4px" }}>
+        <p
+          style={{
+            fontFamily: "var(--font-dm-sans)",
+            fontSize: "16px",
+            fontWeight: 600,
+            color: "#F2F0F3",
+            margin: 0,
+            lineHeight: 1.3,
+          }}
+        >
+          {event.title}
+        </p>
+        <p
+          style={{
+            fontFamily: "var(--font-dm-sans)",
+            fontSize: "11px",
+            fontWeight: 400,
+            letterSpacing: ".08em",
+            color: "#A29FA8",
+            margin: 0,
+            fontVariantNumeric: "tabular-nums",
+          }}
+        >
+          {formatEventSubtitle(event)}
+        </p>
+      </div>
     </button>
   );
 }
 
-function SkeletonCard({
-  width,
-  height,
-  radius,
-}: {
-  width: number;
-  height: number;
-  radius: number;
-}) {
+function SkeletonBlock({ width, height, radius }: { width: string | number; height: number; radius: number }) {
   return (
     <div
       style={{
         width,
         height,
         borderRadius: radius,
-        background: "rgba(255,255,255,0.07)",
+        background: "rgba(255,255,255,0.06)",
       }}
     />
   );
 }
 
+function HeroSkeleton() {
+  return (
+    <div style={{ padding: "0 20px" }}>
+      <div
+        style={{
+          border: "1px solid rgba(255,255,255,.14)",
+          borderRadius: "6px",
+          overflow: "hidden",
+        }}
+      >
+        <SkeletonBlock width="100%" height={420} radius={0} />
+        <div style={{ padding: "16px", borderTop: "1px solid rgba(255,255,255,.1)" }}>
+          <SkeletonBlock width="70%" height={36} radius={2} />
+          <div style={{ height: "10px" }} />
+          <SkeletonBlock width="85%" height={14} radius={2} />
+          <div style={{ height: "16px" }} />
+          <SkeletonBlock width="100%" height={52} radius={2} />
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function PastEventsSkeleton() {
+  return (
+    <div style={{ padding: "0 20px", marginTop: "48px" }}>
+      <SkeletonBlock width="50%" height={36} radius={2} />
+      <div style={{ height: "16px" }} />
+      {[1, 2, 3].map((i) => (
+        <div
+          key={i}
+          style={{
+            display: "grid",
+            gridTemplateColumns: "128px 1fr",
+            gap: "14px",
+            padding: "14px 0",
+            borderBottom: "1px solid rgba(255,255,255,.08)",
+          }}
+        >
+          <SkeletonBlock width={128} height={72} radius={2} />
+          <div style={{ display: "flex", flexDirection: "column", justifyContent: "center", gap: "6px" }}>
+            <SkeletonBlock width="60%" height={16} radius={2} />
+            <SkeletonBlock width="30%" height={11} radius={2} />
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
 export default function EventsPage() {
-  const [user, setUser] = useState<User | null>(null);
+  const [user, setUser] = useState<{ id: string; email: string; name: string | null } | null>(null);
   const [eventsData, setEventsData] = useState<EventsData | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [showProfile, setShowProfile] = useState(false);
-  const [toast, setToast] = useState(false);
-
-  const showToast = () => {
-    setToast(true);
-    setTimeout(() => setToast(false), 2500);
-  };
+  const [playingEvent, setPlayingEvent] = useState<Event | null>(null);
+  const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [authSheetOpen, setAuthSheetOpen] = useState(false);
 
   const load = async () => {
     setLoading(true);
     setError(null);
     try {
       const [userRes, eventsRes] = await Promise.all([
-        fetch("/api/auth/me"),
+        fetch("/api/auth/me").catch(() => null),
         fetch("/api/events"),
       ]);
-      const userData = userRes.ok ? await userRes.json() : null;
+      const userData = userRes?.ok ? await userRes.json() : null;
       if (userData?.email) identify(userData.email);
       if (!eventsRes.ok) {
-        track("events_load_failed", { error: "Failed to load events" });
         setError("Failed to load. Please try again.");
         return;
       }
       setUser(userData);
       setEventsData(await eventsRes.json());
-    } catch (err) {
-      const errorMsg = err instanceof Error ? err.message : "Network error";
-      track("events_load_failed", { error: errorMsg });
+    } catch {
       setError("Failed to load. Please try again.");
     } finally {
       setLoading(false);
@@ -410,96 +399,68 @@ export default function EventsPage() {
     load();
   }, []);
 
-  const firstName = user?.name?.split(" ")[0] ?? "";
+  const upcoming = eventsData?.upcoming;
+  // Only show past events that have YouTube sets, sorted newest first
+  const past = (eventsData?.past ?? [])
+    .filter((e) => e.youtubeUrl)
+    .sort((a, b) => new Date(b.eventDate).getTime() - new Date(a.eventDate).getTime());
 
   return (
     <main
       className="min-h-dvh"
       style={{
-        // backgroundImage: "url('/purple2.png')",
-        // backgroundSize: "cover",
-        // backgroundPosition: "center",
-        // backgroundAttachment: "fixed",
-        backgroundColor: "#000000", /* ← swap: comment line above + uncomment this for solid black */
-        paddingBottom: "80px",
+        backgroundColor: "#0A090C",
+        fontFamily: "var(--font-dm-sans)",
       }}
     >
-      {/* Top bar */}
+      {/* ── Top bar ── */}
       <div
         style={{
-          paddingTop: "28px",
           display: "flex",
-          alignItems: "flex-start",
+          alignItems: "center",
           justifyContent: "space-between",
-          paddingLeft: "38px",
-          paddingRight: "11px",
+          height: "60px",
+          padding: "0 20px",
         }}
       >
-        <p
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img src="/hmo-logo.png" alt="HMO" style={{ height: "40px", objectFit: "contain" }} />
+        <button
+          onClick={() => setSidebarOpen(true)}
+          aria-label="Profile"
           style={{
-            fontFamily: "var(--font-jersey)",
-            fontSize: "40px",
-            color: "white",
-            margin: 0,
-            lineHeight: 1.1,
-            minHeight: "44px",
+            width: "44px",
+            height: "44px",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            borderRadius: "50%",
+            border: "1px solid rgba(255,255,255,.28)",
+            background: "none",
+            flexShrink: 0,
+            cursor: "pointer",
           }}
         >
-          {!loading && firstName ? `Are you ready, ${firstName}?` : ""}
-        </p>
-
-        {user ? (
-          <button
-            onClick={() => setShowProfile(true)}
-            aria-label="Open profile"
+          <div
             style={{
-              width: "44px",
-              height: "44px",
-              minWidth: "44px",
-              background: "none",
-              border: "none",
-              cursor: "pointer",
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "center",
-              padding: 0,
-              flexShrink: 0,
+              width: "12px",
+              height: "12px",
+              borderRadius: "50%",
+              border: "1.5px solid #F2F0F3",
             }}
-          >
-            <svg width="28" height="28" viewBox="0 0 28 28" fill="none" xmlns="http://www.w3.org/2000/svg">
-              <circle cx="14" cy="10" r="5" stroke="white" strokeWidth="2" />
-              <path d="M4 26c0-5.523 4.477-10 10-10s10 4.477 10 10" stroke="white" strokeWidth="2" strokeLinecap="round" />
-            </svg>
-          </button>
-        ) : (
-          <Link
-            href="/login"
-            aria-label="Login"
-            style={{
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "center",
-              width: "44px",
-              height: "44px",
-              flexShrink: 0,
-            }}
-          >
-            <svg width="28" height="28" viewBox="0 0 28 28" fill="none" xmlns="http://www.w3.org/2000/svg">
-              <circle cx="14" cy="10" r="5" stroke="white" strokeWidth="2" />
-              <path d="M4 26c0-5.523 4.477-10 10-10s10 4.477 10 10" stroke="white" strokeWidth="2" strokeLinecap="round" />
-            </svg>
-          </Link>
-        )}
+          />
+        </button>
       </div>
 
-      {/* Error state */}
+      {/* ── Error state ── */}
       {error && (
-        <div style={{ padding: "60px 38px", textAlign: "center" }}>
+        <div style={{ padding: "80px 20px", textAlign: "center" }}>
           <p
             style={{
-              color: "rgba(255,255,255,0.8)",
+              color: "#C8C5CD",
               fontFamily: "var(--font-dm-sans)",
-              marginBottom: "16px",
+              fontSize: "14px",
+              marginBottom: "20px",
             }}
           >
             {error}
@@ -508,12 +469,13 @@ export default function EventsPage() {
             onClick={load}
             style={{
               padding: "12px 28px",
-              borderRadius: "24px",
-              background: "rgba(255,255,255,0.15)",
-              border: "1px solid rgba(255,255,255,0.35)",
-              color: "white",
+              borderRadius: "2px",
+              background: "rgba(255,255,255,0.1)",
+              border: "1px solid rgba(255,255,255,.14)",
+              color: "#F2F0F3",
               fontFamily: "var(--font-dm-sans)",
               fontSize: "14px",
+              fontWeight: 600,
               cursor: "pointer",
             }}
           >
@@ -524,123 +486,378 @@ export default function EventsPage() {
 
       {!error && (
         <>
-          {/* Upcoming section */}
-          <div style={{ marginTop: "32px", display: "flex", flexDirection: "column", alignItems: "center" }}>
+          {/* ── Hero event ── */}
+          <div style={{ padding: "0 20px" }}>
             {loading ? (
-              <SkeletonCard width={292} height={258} radius={18} />
-            ) : eventsData?.upcoming ? (
-              <UpcomingCard event={eventsData.upcoming} isAuthenticated={user !== null} />
-            ) : (
+              <HeroSkeleton />
+            ) : upcoming ? (
               <div
                 style={{
-                  width: "292px",
-                  height: "80px",
-                  borderRadius: "18px",
-                  display: "flex",
-                  alignItems: "center",
-                  justifyContent: "center",
-                  background: "rgba(255,255,255,0.05)",
-                  border: "1px solid rgba(255,255,255,0.1)",
+                  border: "1px solid rgba(255,255,255,.14)",
+                  borderRadius: "6px",
+                  overflow: "hidden",
+                }}
+              >
+                {/* Event image - portrait 4:5 */}
+                <div
+                  style={{
+                    width: "100%",
+                    aspectRatio: "4/5",
+                    position: "relative",
+                    backgroundColor: "rgba(255,255,255,0.04)",
+                    overflow: "hidden",
+                  }}
+                >
+                  {upcoming.backgroundImageUrl && (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img
+                      src={upcoming.backgroundImageUrl}
+                      alt={upcoming.title}
+                      style={{
+                        width: "100%",
+                        height: "100%",
+                        objectFit: "cover",
+                        display: "block",
+                      }}
+                    />
+                  )}
+
+                  {/* Status badge */}
+                  {(() => {
+                    const badge = getStatusBadge(upcoming);
+                    return (
+                      <div
+                        style={{
+                          position: "absolute",
+                          top: "12px",
+                          left: "12px",
+                          display: "flex",
+                          alignItems: "center",
+                          gap: "6px",
+                          padding: "6px 10px",
+                          background: "rgba(10,9,12,.78)",
+                          backdropFilter: "blur(8px)",
+                          WebkitBackdropFilter: "blur(8px)",
+                          borderRadius: "2px",
+                        }}
+                      >
+                        <div
+                          style={{
+                            width: "6px",
+                            height: "6px",
+                            borderRadius: "50%",
+                            backgroundColor: badge.dotColor,
+                          }}
+                        />
+                        <span
+                          style={{
+                            fontFamily: "var(--font-dm-sans)",
+                            fontSize: "12px",
+                            fontWeight: 500,
+                            color: "#F2F0F3",
+                          }}
+                        >
+                          {badge.label}
+                        </span>
+                      </div>
+                    );
+                  })()}
+                </div>
+
+                {/* Title area below image */}
+                <div
+                  style={{
+                    borderTop: "1px solid rgba(255,255,255,.1)",
+                    padding: "16px",
+                  }}
+                >
+                  <h1
+                    style={{
+                      fontFamily: "var(--font-dm-sans)",
+                      fontSize: "40px",
+                      fontWeight: 700,
+                      lineHeight: ".9",
+                      letterSpacing: "-.02em",
+                      textTransform: "uppercase",
+                      color: "#F2F0F3",
+                      margin: "0 0 10px",
+                    }}
+                  >
+                    {upcoming.title}
+                  </h1>
+                  <p
+                    style={{
+                      fontFamily: "var(--font-dm-sans)",
+                      fontSize: "14px",
+                      fontWeight: 400,
+                      color: "#C8C5CD",
+                      margin: "0 0 16px",
+                    }}
+                  >
+                    {formatEventMeta(upcoming)}
+                  </p>
+
+                  {/* CTA button */}
+                  {upcoming.isBooked ? (
+                    <Link
+                      href={`/events/${upcoming.id}`}
+                      onClick={() => track("view_event_clicked", { event_id: upcoming.id })}
+                      style={{
+                        display: "flex",
+                        alignItems: "center",
+                        justifyContent: "center",
+                        gap: "8px",
+                        height: "52px",
+                        borderRadius: "2px",
+                        border: "1px solid rgba(255,255,255,.14)",
+                        background: "transparent",
+                        fontFamily: "var(--font-dm-sans)",
+                        fontSize: "16px",
+                        fontWeight: 600,
+                        color: "#C8C5CD",
+                        textDecoration: "none",
+                      }}
+                    >
+                      Booked &middot; View event &rarr;
+                    </Link>
+                  ) : upcoming.isTicketingClosed ? (
+                    <Link
+                      href={`/events/${upcoming.id}`}
+                      onClick={() => track("view_sold_out_event_clicked", { event_id: upcoming.id })}
+                      style={{
+                        display: "flex",
+                        alignItems: "center",
+                        justifyContent: "center",
+                        gap: "8px",
+                        height: "52px",
+                        borderRadius: "2px",
+                        border: "1px solid rgba(255,255,255,.14)",
+                        background: "transparent",
+                        fontFamily: "var(--font-dm-sans)",
+                        fontSize: "16px",
+                        fontWeight: 600,
+                        color: "#C8C5CD",
+                        textDecoration: "none",
+                      }}
+                    >
+                      Sold out &middot; View event &rarr;
+                    </Link>
+                  ) : (
+                    <Link
+                      href={`/events/${upcoming.id}`}
+                      onClick={() => track("get_tickets_clicked", { event_id: upcoming.id })}
+                      style={{
+                        display: "flex",
+                        alignItems: "center",
+                        justifyContent: "space-between",
+                        height: "52px",
+                        borderRadius: "2px",
+                        background: "white",
+                        padding: "0 20px",
+                        textDecoration: "none",
+                        color: "black",
+                        fontFamily: "var(--font-dm-sans)",
+                        fontSize: "16px",
+                        fontWeight: 600,
+                      }}
+                    >
+                      <span>Get tickets</span>
+                      <span style={{ fontSize: "20px" }}>&rarr;</span>
+                    </Link>
+                  )}
+                </div>
+              </div>
+            ) : (
+              /* No upcoming event empty state */
+              <div
+                style={{
+                  border: "1px solid rgba(255,255,255,.14)",
+                  borderRadius: "6px",
+                  padding: "60px 20px",
+                  textAlign: "center",
                 }}
               >
                 <p
                   style={{
                     fontFamily: "var(--font-dm-sans)",
-                    color: "rgba(255,255,255,0.6)",
-                    margin: 0,
-                    fontSize: "14px",
+                    fontSize: "11px",
+                    fontWeight: 500,
+                    letterSpacing: ".14em",
+                    textTransform: "uppercase",
+                    color: "#A29FA8",
+                    margin: "0 0 8px",
                   }}
                 >
-                  No upcoming events
+                  Next event coming
+                </p>
+                <p
+                  style={{
+                    fontFamily: "var(--font-dm-sans)",
+                    fontSize: "14px",
+                    color: "#C8C5CD",
+                    margin: 0,
+                  }}
+                >
+                  Stay tuned for updates
                 </p>
               </div>
             )}
           </div>
 
-          {/* Past events section */}
-          <div style={{ marginTop: "40px", display: "flex", flexDirection: "column", alignItems: "center" }}>
+          {/* ── Loading skeletons for past events ── */}
+          {loading && <PastEventsSkeleton />}
+
+          {/* ── Past events ── */}
+          {!loading && past.length > 0 && (
+            <div style={{ padding: "0 20px", marginTop: "48px" }}>
+              {/* Header row */}
+              <div
+                style={{
+                  display: "flex",
+                  alignItems: "baseline",
+                  justifyContent: "space-between",
+                  paddingBottom: "12px",
+                  borderBottom: "1px solid rgba(255,255,255,.12)",
+                }}
+              >
+                <h2
+                  style={{
+                    fontFamily: "var(--font-dm-sans)",
+                    fontSize: "40px",
+                    fontWeight: 700,
+                    lineHeight: ".9",
+                    letterSpacing: "-.02em",
+                    textTransform: "uppercase",
+                    color: "#F2F0F3",
+                    margin: 0,
+                  }}
+                >
+                  Past Events
+                </h2>
+                <span
+                  style={{
+                    fontFamily: "var(--font-dm-sans)",
+                    fontSize: "11px",
+                    fontWeight: 500,
+                    color: "#A29FA8",
+                    letterSpacing: ".14em",
+                    textTransform: "uppercase",
+                  }}
+                >
+                  Sets
+                </span>
+              </div>
+
+              {/* Past event rows */}
+              <div style={{ display: "flex", flexDirection: "column" }}>
+                {past.map((event) => (
+                  <PastEventRow key={event.id} event={event} onPlay={setPlayingEvent} />
+                ))}
+              </div>
+
+              {/* All sets on YouTube link */}
+              <button
+                onClick={() => {
+                  track("all_sets_youtube_clicked");
+                  window.open("https://www.youtube.com/@hearmeoutcollective", "_blank");
+                }}
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  gap: "6px",
+                  background: "none",
+                  border: "none",
+                  padding: "16px 0 0",
+                  cursor: "pointer",
+                  fontFamily: "var(--font-dm-sans)",
+                  fontSize: "14px",
+                  fontWeight: 500,
+                  color: "#C8C5CD",
+                }}
+              >
+                All sets on YouTube &#x2197;
+              </button>
+            </div>
+          )}
+
+          {/* ── Footer ── */}
+          <footer
+            style={{
+              marginTop: "48px",
+              padding: "24px 20px 96px",
+              borderTop: "1px solid rgba(255,255,255,.12)",
+            }}
+          >
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              src="/hmo-logo.png"
+              alt="HMO"
+              style={{ height: "28px", objectFit: "contain", display: "block", marginBottom: "16px" }}
+            />
+
+            <div
+              style={{
+                display: "flex",
+                gap: "22px",
+                fontFamily: "var(--font-dm-sans)",
+                fontSize: "13px",
+                fontWeight: 400,
+                color: "#C8C5CD",
+                marginBottom: "32px",
+                flexWrap: "wrap",
+              }}
+            >
+              <a
+                href="https://www.instagram.com/hearmeoutcollective"
+                target="_blank"
+                rel="noopener noreferrer"
+                style={{ color: "inherit", textDecoration: "none" }}
+              >
+                Instagram
+              </a>
+              <a href="mailto:hello@hearmeout.in" style={{ color: "inherit", textDecoration: "none" }}>
+                Contact
+              </a>
+            </div>
+
             <p
               style={{
                 fontFamily: "var(--font-dm-sans)",
-                fontWeight: 600,
-                fontSize: "13px",
-                color: "rgba(255,255,255,0.6)",
-                letterSpacing: "0.4em",
-                margin: "0 0 16px",
+                fontSize: "11px",
+                fontWeight: 400,
+                color: "#A29FA8",
+                margin: 0,
               }}
             >
-              PAST EVENTS
+              &copy; {new Date().getFullYear()} Hear Me Out Collective LLP. All rights reserved.
             </p>
-
-            {loading ? (
-              <div style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
-                {[0, 1, 2].map((i) => (
-                  <SkeletonCard key={i} width={300} height={47} radius={83} />
-                ))}
-              </div>
-            ) : eventsData?.past.length ? (
-              <div style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
-                {eventsData.past.map((event) => (
-                  <PastEventCard key={event.id} event={event} onNoUrl={showToast} />
-                ))}
-              </div>
-            ) : (
-              <p
-                style={{
-                  fontFamily: "var(--font-dm-sans)",
-                  color: "rgba(255,255,255,0.5)",
-                  margin: 0,
-                  fontSize: "14px",
-                }}
-              >
-                No past events
-              </p>
-            )}
-          </div>
+          </footer>
         </>
       )}
+      {/* ── YouTube video modal ── */}
+      {playingEvent?.youtubeUrl && (
+        <VideoModal
+          youtubeUrl={playingEvent.youtubeUrl}
+          title={playingEvent.title}
+          subtitle={formatEventSubtitle(playingEvent)}
+          onClose={() => setPlayingEvent(null)}
+        />
+      )}
 
-      {/* Toast */}
-      <AnimatePresence>
-        {toast && (
-          <motion.div
-            key="toast"
-            initial={{ opacity: 0, y: 16 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: 16 }}
-            style={{
-              position: "fixed",
-              bottom: "32px",
-              left: "50%",
-              transform: "translateX(-50%)",
-              background: "rgba(255,255,255,0.12)",
-              backdropFilter: "blur(16px)",
-              WebkitBackdropFilter: "blur(16px)",
-              border: "1px solid rgba(255,255,255,0.2)",
-              borderRadius: "24px",
-              padding: "10px 20px",
-              fontFamily: "var(--font-dm-sans)",
-              fontSize: "14px",
-              color: "white",
-              whiteSpace: "nowrap",
-              zIndex: 100,
-            }}
-          >
-            Full set coming soon
-          </motion.div>
-        )}
-      </AnimatePresence>
-
-      {/* Profile popup */}
-      <AnimatePresence>
-        {showProfile && user && (
-          <ProfilePopup
-            key="profile-popup"
-            user={user}
-            onClose={() => setShowProfile(false)}
-          />
-        )}
-      </AnimatePresence>
+      <ProfileSidebar
+        open={sidebarOpen}
+        onClose={() => setSidebarOpen(false)}
+        onLoginClick={() => setAuthSheetOpen(true)}
+      />
+      <AuthBottomSheet
+        open={authSheetOpen}
+        onClose={() => setAuthSheetOpen(false)}
+        onSuccess={() => {
+          setAuthSheetOpen(false);
+          setSidebarOpen(false);
+          window.location.reload();
+        }}
+      />
     </main>
   );
 }

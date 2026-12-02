@@ -43,40 +43,52 @@ router.post('/razorpay', async (req: Request, res: Response): Promise<void> => {
     return;
   }
 
-  const [ticket] = await db
+  // Find ALL tickets with this order ID (may be multiple for packages)
+  const orderTickets = await db
     .select()
     .from(tickets)
     .where(eq(tickets.razorpayOrderId, razorpayOrderId));
 
-  if (!ticket) {
+  if (orderTickets.length === 0) {
     res.status(200).json({ received: true });
     return;
   }
 
-  if (ticket.bookingStatus === 'confirmed') {
+  const primaryTicket = orderTickets.find(t => t.isPackagePurchaser) ?? orderTickets[0];
+
+  if (primaryTicket.bookingStatus === 'confirmed') {
     res.status(200).json({ received: true });
     return;
   }
 
-  const qrCodeToken = jwt.sign(
-    { ticket_id: ticket.id, event_id: ticket.eventId, user_id: ticket.userId, issued_at: Date.now() },
-    process.env.QR_HMAC_SECRET!,
-    { expiresIn: '30d' }
-  );
+  // Generate ONE QR token (shared across package)
+  const qrPayload: Record<string, unknown> = {
+    ticket_id: primaryTicket.id,
+    event_id: primaryTicket.eventId,
+    user_id: primaryTicket.userId,
+    issued_at: Date.now(),
+  };
+  if (primaryTicket.packagePurchaseId) {
+    qrPayload.package_purchase_id = primaryTicket.packagePurchaseId;
+    qrPayload.attendee_count = orderTickets.length;
+  }
 
+  const qrCodeToken = jwt.sign(qrPayload, process.env.QR_HMAC_SECRET!, { expiresIn: '30d' });
+
+  // Update ALL tickets to confirmed with shared QR token
   await db
     .update(tickets)
     .set({ bookingStatus: 'confirmed', razorpayPaymentId, qrCodeToken })
-    .where(eq(tickets.id, ticket.id));
+    .where(eq(tickets.razorpayOrderId, razorpayOrderId));
 
   await db
     .update(eventAllowlist)
     .set({ bookingStatus: 'Booked' })
-    .where(and(eq(eventAllowlist.eventId, ticket.eventId), eq(eventAllowlist.userId, ticket.userId)));
+    .where(and(eq(eventAllowlist.eventId, primaryTicket.eventId), eq(eventAllowlist.userId, primaryTicket.userId)));
 
   const [[user], [eventRecord], qrBuffer] = await Promise.all([
-    db.select().from(users).where(eq(users.id, ticket.userId)),
-    db.select().from(events).where(eq(events.id, ticket.eventId)),
+    db.select().from(users).where(eq(users.id, primaryTicket.userId)),
+    db.select().from(events).where(eq(events.id, primaryTicket.eventId)),
     QRCode.toBuffer(qrCodeToken, { width: 300, margin: 2 }),
   ]);
 

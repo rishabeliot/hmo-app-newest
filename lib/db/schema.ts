@@ -9,7 +9,10 @@ import {
   timestamp,
   date,
   primaryKey,
+  index,
+  uniqueIndex,
 } from "drizzle-orm/pg-core";
+import { sql } from "drizzle-orm";
 
 export const bookingStatusEnum = pgEnum("booking_status", [
   "confirmed",
@@ -70,6 +73,59 @@ export const eventAllowlist = pgTable(
   (table) => [primaryKey({ columns: [table.eventId, table.userId] })]
 );
 
+export const ticketStages = pgTable("ticket_stages", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  eventId: uuid("event_id")
+    .notNull()
+    .references(() => events.id, { onDelete: "cascade" }),
+  name: varchar("name", { length: 100 }).notNull(),
+  description: text("description"),
+  startsAt: timestamp("starts_at", { withTimezone: true }).notNull(),
+  endsAt: timestamp("ends_at", { withTimezone: true }).notNull(),
+  sortOrder: integer("sort_order").notNull().default(0),
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+});
+
+export const ticketPackages = pgTable("ticket_packages", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  eventId: uuid("event_id")
+    .notNull()
+    .references(() => events.id, { onDelete: "cascade" }),
+  name: varchar("name", { length: 100 }).notNull(),
+  attendeeCount: integer("attendee_count").notNull().default(1),
+  sortOrder: integer("sort_order").notNull().default(0),
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+});
+
+export const ticketTypes = pgTable("ticket_types", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  eventId: uuid("event_id")
+    .notNull()
+    .references(() => events.id, { onDelete: "cascade" }),
+  name: varchar("name", { length: 100 }).notNull(),
+  description: text("description"),
+  sortOrder: integer("sort_order").notNull().default(0),
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+});
+
+export const priceMatrix = pgTable("price_matrix", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  eventId: uuid("event_id")
+    .notNull()
+    .references(() => events.id, { onDelete: "cascade" }),
+  stageId: uuid("stage_id").references(() => ticketStages.id, { onDelete: "cascade" }),
+  packageId: uuid("package_id").references(() => ticketPackages.id, { onDelete: "cascade" }),
+  typeId: uuid("type_id").references(() => ticketTypes.id, { onDelete: "cascade" }),
+  price: integer("price").notNull(),
+}, (table) => [
+  uniqueIndex("price_matrix_combo_idx").on(
+    table.eventId,
+    sql`COALESCE(${table.stageId}, '00000000-0000-0000-0000-000000000000')`,
+    sql`COALESCE(${table.packageId}, '00000000-0000-0000-0000-000000000000')`,
+    sql`COALESCE(${table.typeId}, '00000000-0000-0000-0000-000000000000')`,
+  ),
+]);
+
 export const tickets = pgTable("tickets", {
   id: uuid("id").primaryKey().defaultRandom(),
   eventId: uuid("event_id")
@@ -83,8 +139,18 @@ export const tickets = pgTable("tickets", {
   razorpayPaymentId: varchar("razorpay_payment_id", { length: 100 }),
   qrCodeToken: text("qr_code_token").unique(),
   entryStatus: entryStatusEnum("entry_status").default("not_entered").notNull(),
+  packageId: uuid("package_id").references(() => ticketPackages.id, { onDelete: "set null" }),
+  typeId: uuid("type_id").references(() => ticketTypes.id, { onDelete: "set null" }),
+  stageId: uuid("stage_id").references(() => ticketStages.id, { onDelete: "set null" }),
+  unitPrice: integer("unit_price"),
+  packagePurchaseId: uuid("package_purchase_id"),
+  isPackagePurchaser: boolean("is_package_purchaser").notNull().default(true),
+  attendeeName: varchar("attendee_name", { length: 100 }),
+  attendeePhone: varchar("attendee_phone", { length: 20 }),
   createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
-});
+}, (table) => [
+  index("tickets_package_purchase_idx").on(table.packagePurchaseId),
+]);
 
 export const waitlist = pgTable("waitlist", {
   id: uuid("id").primaryKey().defaultRandom(),

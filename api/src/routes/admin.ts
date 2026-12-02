@@ -2,11 +2,12 @@ import { Router, Request, Response } from 'express';
 import jwt from 'jsonwebtoken';
 import QRCode from 'qrcode';
 import { db } from '../../../lib/db';
-import { eventAllowlist, users, events, waitlist, tickets } from '../../../lib/db/schema';
-import { eq, and, ilike, or, desc, sql } from 'drizzle-orm';
+import { eventAllowlist, users, events, waitlist, tickets, ticketStages, ticketPackages, ticketTypes, priceMatrix } from '../../../lib/db/schema';
+import { eq, and, ilike, or, desc, asc, sql } from 'drizzle-orm';
 import { requireAuth } from '../middleware/auth';
 import { sendTicketConfirmation } from '../services/mailer';
 import { sendWhatsAppTicketConfirmation } from '../services/whatsapp';
+import { getEventPricing } from '../services/pricing';
 
 const router = Router();
 
@@ -41,10 +42,12 @@ router.get('/events', requireAuth, async (req: Request, res: Response): Promise<
 router.post('/events', requireAuth, async (req: Request, res: Response): Promise<void> => {
   if (!guardAdmin(req, res)) return;
 
+  try {
   const {
     title, description, eventDate, timeDisplay, venue, location, mapsUrl,
     defaultTicketPrice, capacity, waitlistingEnabled, isUpcoming,
     backgroundImageUrl, greetingImageUrl, checkoutImageUrl, confirmationImageUrl, ticketVisualUrl,
+    stages, packages, types, price_matrix,
   } = req.body;
 
   if (!title || !eventDate || defaultTicketPrice === undefined) {
@@ -52,46 +55,136 @@ router.post('/events', requireAuth, async (req: Request, res: Response): Promise
     return;
   }
 
-  const [event] = await db.insert(events).values({
-    title,
-    description: description ?? null,
-    eventDate: new Date(eventDate),
-    timeDisplay: timeDisplay ?? null,
-    venue: venue ?? null,
-    location: location ?? null,
-    mapsUrl: mapsUrl ?? null,
-    defaultTicketPrice: Number(defaultTicketPrice),
-    capacity: capacity != null ? Number(capacity) : null,
-    waitlistingEnabled: waitlistingEnabled ?? true,
-    isUpcoming: isUpcoming ?? true,
-    isTicketingClosed: false,
-    backgroundImageUrl: backgroundImageUrl ?? null,
-    greetingImageUrl: greetingImageUrl ?? null,
-    checkoutImageUrl: checkoutImageUrl ?? null,
-    confirmationImageUrl: confirmationImageUrl ?? null,
-    ticketVisualUrl: ticketVisualUrl ?? null,
-  }).returning();
+  // Validate stage dates don't overlap
+  if (stages && Array.isArray(stages) && stages.length > 1) {
+    const sorted = [...stages].sort((a: any, b: any) => new Date(a.starts_at).getTime() - new Date(b.starts_at).getTime());
+    for (let i = 1; i < sorted.length; i++) {
+      if (new Date(sorted[i].starts_at) < new Date(sorted[i - 1].ends_at)) {
+        res.status(400).json({ error: `Stage date ranges overlap: "${sorted[i - 1].name}" and "${sorted[i].name}"` });
+        return;
+      }
+    }
+  }
 
-  res.status(201).json({ event });
+  // Validate attendee_count >= 1 for packages
+  if (packages && Array.isArray(packages)) {
+    for (const pkg of packages) {
+      if (pkg.attendee_count !== undefined && pkg.attendee_count < 1) {
+        res.status(400).json({ error: 'Package attendee_count must be >= 1' });
+        return;
+      }
+    }
+  }
+
+  // Use a transaction to insert event + pricing config atomically
+  const result = await db.transaction(async (tx) => {
+    const [event] = await tx.insert(events).values({
+      title,
+      description: description ?? null,
+      eventDate: new Date(eventDate),
+      timeDisplay: timeDisplay ?? null,
+      venue: venue ?? null,
+      location: location ?? null,
+      mapsUrl: mapsUrl ?? null,
+      defaultTicketPrice: Number(defaultTicketPrice),
+      capacity: capacity != null ? Number(capacity) : null,
+      waitlistingEnabled: waitlistingEnabled ?? true,
+      isUpcoming: isUpcoming ?? true,
+      isTicketingClosed: false,
+      backgroundImageUrl: backgroundImageUrl ?? null,
+      greetingImageUrl: greetingImageUrl ?? null,
+      checkoutImageUrl: checkoutImageUrl ?? null,
+      confirmationImageUrl: confirmationImageUrl ?? null,
+      ticketVisualUrl: ticketVisualUrl ?? null,
+    }).returning();
+
+    const eventId = event.id;
+
+    // Insert stages and collect IDs (index → UUID)
+    const stageIds: string[] = [];
+    if (stages && Array.isArray(stages) && stages.length > 0) {
+      const inserted = await tx.insert(ticketStages).values(
+        stages.map((s: any, i: number) => ({
+          eventId,
+          name: s.name,
+          description: s.description ?? null,
+          startsAt: new Date(s.starts_at),
+          endsAt: new Date(s.ends_at),
+          sortOrder: s.sort_order ?? i,
+        }))
+      ).returning({ id: ticketStages.id });
+      stageIds.push(...inserted.map((r) => r.id));
+    }
+
+    // Insert packages and collect IDs
+    const packageIds: string[] = [];
+    if (packages && Array.isArray(packages) && packages.length > 0) {
+      const inserted = await tx.insert(ticketPackages).values(
+        packages.map((p: any, i: number) => ({
+          eventId,
+          name: p.name,
+          attendeeCount: p.attendee_count ?? 1,
+          sortOrder: p.sort_order ?? i,
+        }))
+      ).returning({ id: ticketPackages.id });
+      packageIds.push(...inserted.map((r) => r.id));
+    }
+
+    // Insert types and collect IDs
+    const typeIds: string[] = [];
+    if (types && Array.isArray(types) && types.length > 0) {
+      const inserted = await tx.insert(ticketTypes).values(
+        types.map((t: any, i: number) => ({
+          eventId,
+          name: t.name,
+          description: t.description ?? null,
+          sortOrder: t.sort_order ?? i,
+        }))
+      ).returning({ id: ticketTypes.id });
+      typeIds.push(...inserted.map((r) => r.id));
+    }
+
+    // Insert price matrix rows, mapping *_index to UUIDs
+    if (price_matrix && Array.isArray(price_matrix) && price_matrix.length > 0) {
+      const matrixRows = price_matrix.map((m: any) => {
+        const stageId = m.stage_index != null ? stageIds[m.stage_index] : null;
+        const packageId = m.package_index != null ? packageIds[m.package_index] : null;
+        const typeId = m.type_index != null ? typeIds[m.type_index] : null;
+
+        if (m.stage_index != null && !stageId) throw new Error(`Invalid stage_index: ${m.stage_index}`);
+        if (m.package_index != null && !packageId) throw new Error(`Invalid package_index: ${m.package_index}`);
+        if (m.type_index != null && !typeId) throw new Error(`Invalid type_index: ${m.type_index}`);
+
+        return {
+          eventId,
+          stageId,
+          packageId,
+          typeId,
+          price: Number(m.price),
+        };
+      });
+      await tx.insert(priceMatrix).values(matrixRows);
+    }
+
+    return event;
+  });
+
+  res.status(201).json({ event: result });
+  } catch (err) {
+    console.error('[POST /admin/events]', err);
+    res.status(500).json({ error: String(err instanceof Error ? err.message : err) });
+  }
 });
 
 // GET /admin/events/:id
 router.get('/events/:id', requireAuth, async (req: Request, res: Response): Promise<void> => {
   if (!guardAdmin(req, res)) return;
 
+  try {
   const eventId = req.params.id as string;
 
   const [event] = await db
-    .select({
-      id: events.id,
-      title: events.title,
-      eventDate: events.eventDate,
-      venue: events.venue,
-      isTicketingClosed: events.isTicketingClosed,
-      isUpcoming: events.isUpcoming,
-      waitlistingEnabled: events.waitlistingEnabled,
-      defaultTicketPrice: events.defaultTicketPrice,
-    })
+    .select()
     .from(events)
     .where(eq(events.id, eventId));
 
@@ -100,7 +193,115 @@ router.get('/events/:id', requireAuth, async (req: Request, res: Response): Prom
     return;
   }
 
-  res.json({ event });
+  const pricing = await getEventPricing(eventId);
+
+  res.json({ event, pricing });
+  } catch (err) {
+    console.error('[GET /admin/events/:id]', err);
+    res.status(500).json({ error: String(err instanceof Error ? err.message : err) });
+  }
+});
+
+// PATCH /admin/events/:id/pricing — delete-and-replace pricing config
+router.patch('/events/:id/pricing', requireAuth, async (req: Request, res: Response): Promise<void> => {
+  if (!guardAdmin(req, res)) return;
+
+  try {
+  const eventId = req.params.id as string;
+  const { stages, packages, types, price_matrix } = req.body;
+
+  // Verify event exists
+  const [event] = await db.select({ id: events.id }).from(events).where(eq(events.id, eventId));
+  if (!event) {
+    res.status(404).json({ error: 'Event not found' });
+    return;
+  }
+
+  // Validate stage dates don't overlap
+  if (stages && Array.isArray(stages) && stages.length > 1) {
+    const sorted = [...stages].sort((a: any, b: any) => new Date(a.starts_at).getTime() - new Date(b.starts_at).getTime());
+    for (let i = 1; i < sorted.length; i++) {
+      if (new Date(sorted[i].starts_at) < new Date(sorted[i - 1].ends_at)) {
+        res.status(400).json({ error: `Stage date ranges overlap: "${sorted[i - 1].name}" and "${sorted[i].name}"` });
+        return;
+      }
+    }
+  }
+
+  await db.transaction(async (tx) => {
+    // Delete existing pricing config (cascading to price_matrix via FK)
+    await tx.delete(priceMatrix).where(eq(priceMatrix.eventId, eventId));
+    await tx.delete(ticketStages).where(eq(ticketStages.eventId, eventId));
+    await tx.delete(ticketPackages).where(eq(ticketPackages.eventId, eventId));
+    await tx.delete(ticketTypes).where(eq(ticketTypes.eventId, eventId));
+
+    // Re-insert stages
+    const stageIds: string[] = [];
+    if (stages && Array.isArray(stages) && stages.length > 0) {
+      const inserted = await tx.insert(ticketStages).values(
+        stages.map((s: any, i: number) => ({
+          eventId,
+          name: s.name,
+          description: s.description ?? null,
+          startsAt: new Date(s.starts_at),
+          endsAt: new Date(s.ends_at),
+          sortOrder: s.sort_order ?? i,
+        }))
+      ).returning({ id: ticketStages.id });
+      stageIds.push(...inserted.map((r) => r.id));
+    }
+
+    // Re-insert packages
+    const packageIds: string[] = [];
+    if (packages && Array.isArray(packages) && packages.length > 0) {
+      const inserted = await tx.insert(ticketPackages).values(
+        packages.map((p: any, i: number) => ({
+          eventId,
+          name: p.name,
+          attendeeCount: p.attendee_count ?? 1,
+          sortOrder: p.sort_order ?? i,
+        }))
+      ).returning({ id: ticketPackages.id });
+      packageIds.push(...inserted.map((r) => r.id));
+    }
+
+    // Re-insert types
+    const typeIds: string[] = [];
+    if (types && Array.isArray(types) && types.length > 0) {
+      const inserted = await tx.insert(ticketTypes).values(
+        types.map((t: any, i: number) => ({
+          eventId,
+          name: t.name,
+          description: t.description ?? null,
+          sortOrder: t.sort_order ?? i,
+        }))
+      ).returning({ id: ticketTypes.id });
+      typeIds.push(...inserted.map((r) => r.id));
+    }
+
+    // Re-insert price matrix
+    if (price_matrix && Array.isArray(price_matrix) && price_matrix.length > 0) {
+      const matrixRows = price_matrix.map((m: any) => {
+        const stageId = m.stage_index != null ? stageIds[m.stage_index] : null;
+        const packageId = m.package_index != null ? packageIds[m.package_index] : null;
+        const typeId = m.type_index != null ? typeIds[m.type_index] : null;
+
+        if (m.stage_index != null && !stageId) throw new Error(`Invalid stage_index: ${m.stage_index}`);
+        if (m.package_index != null && !packageId) throw new Error(`Invalid package_index: ${m.package_index}`);
+        if (m.type_index != null && !typeId) throw new Error(`Invalid type_index: ${m.type_index}`);
+
+        return { eventId, stageId, packageId, typeId, price: Number(m.price) };
+      });
+      await tx.insert(priceMatrix).values(matrixRows);
+    }
+  });
+
+  const pricing = await getEventPricing(eventId);
+  res.json({ ok: true, pricing });
+  } catch (err) {
+    console.error('[PATCH /admin/events/:id/pricing]', err);
+    res.status(500).json({ error: String(err instanceof Error ? err.message : err) });
+  }
 });
 
 // GET /admin/events/:id/stats
@@ -109,7 +310,8 @@ router.get('/events/:id/stats', requireAuth, async (req: Request, res: Response)
 
   const eventId = req.params.id as string;
 
-  const [stats] = await db
+  // Allowlist-based stats (backward compatible)
+  const [allowlistStats] = await db
     .select({
       total_booked: sql<number>`COUNT(*) FILTER (WHERE ${eventAllowlist.bookingStatus} = 'Booked')`,
       total_revenue: sql<number>`COALESCE(SUM(${eventAllowlist.ticketPrice}) FILTER (WHERE ${eventAllowlist.bookingStatus} = 'Booked'), 0)`,
@@ -121,7 +323,18 @@ router.get('/events/:id/stats', requireAuth, async (req: Request, res: Response)
     .innerJoin(users, eq(eventAllowlist.userId, users.id))
     .where(and(eq(eventAllowlist.eventId, eventId), eq(users.isAdmin, false)));
 
-  res.json({ stats });
+  // Ticket-based stats (accurate for packages where unit_price is set)
+  const [ticketStats] = await db
+    .select({
+      total_tickets: sql<number>`COUNT(*)`,
+      total_confirmed: sql<number>`COUNT(*) FILTER (WHERE ${tickets.bookingStatus} = 'confirmed')`,
+      total_admitted: sql<number>`COUNT(*) FILTER (WHERE ${tickets.entryStatus} = 'admitted')`,
+      ticket_revenue: sql<number>`COALESCE(SUM(${tickets.unitPrice}) FILTER (WHERE ${tickets.bookingStatus} = 'confirmed'), 0)`,
+    })
+    .from(tickets)
+    .where(eq(tickets.eventId, eventId));
+
+  res.json({ stats: { ...allowlistStats, ...ticketStats } });
 });
 
 // GET /admin/events/:id/attendees
@@ -141,6 +354,12 @@ router.get('/events/:id/attendees', requireAuth, async (req: Request, res: Respo
       payment_mode: eventAllowlist.paymentMode,
       booking_status: eventAllowlist.bookingStatus,
       entry_status: tickets.entryStatus,
+      unit_price: tickets.unitPrice,
+      package_purchase_id: tickets.packagePurchaseId,
+      is_package_purchaser: tickets.isPackagePurchaser,
+      attendee_name: tickets.attendeeName,
+      ticket_type_id: tickets.typeId,
+      ticket_package_id: tickets.packageId,
     })
     .from(eventAllowlist)
     .innerJoin(users, eq(eventAllowlist.userId, users.id))
@@ -230,6 +449,12 @@ router.get('/events/:id/attendees/export', requireAuth, async (req: Request, res
       payment_mode: eventAllowlist.paymentMode,
       booking_status: tickets.bookingStatus,
       entry_status: tickets.entryStatus,
+      unit_price: tickets.unitPrice,
+      package_purchase_id: tickets.packagePurchaseId,
+      attendee_name: tickets.attendeeName,
+      is_package_purchaser: tickets.isPackagePurchaser,
+      package_id: tickets.packageId,
+      type_id: tickets.typeId,
     })
     .from(eventAllowlist)
     .innerJoin(users, eq(eventAllowlist.userId, users.id))
@@ -239,9 +464,16 @@ router.get('/events/:id/attendees/export', requireAuth, async (req: Request, res
     )
     .where(and(eq(eventAllowlist.eventId, eventId), eq(tickets.bookingStatus, 'confirmed')));
 
-  const header = 'Name,Email,Phone,Payment Mode,Booking Status,Entry Status';
+  const header = 'Name,Email,Phone,Payment Mode,Booking Status,Entry Status,Unit Price,Package Purchase ID,Attendee Name,Is Purchaser';
   const lines = rows.map((r) =>
-    [r.name ?? '', r.email, r.phone_number ?? '', r.payment_mode, r.booking_status, r.entry_status ?? 'not_entered']
+    [
+      r.name ?? '', r.email, r.phone_number ?? '', r.payment_mode,
+      r.booking_status, r.entry_status ?? 'not_entered',
+      r.unit_price != null ? (r.unit_price / 100).toFixed(2) : '',
+      r.package_purchase_id ?? '',
+      r.attendee_name ?? '',
+      r.is_package_purchaser ? 'Yes' : 'No',
+    ]
       .map((v) => `"${String(v).replace(/"/g, '""')}"`)
       .join(',')
   );
