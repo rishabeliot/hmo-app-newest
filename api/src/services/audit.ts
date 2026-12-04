@@ -9,6 +9,7 @@ type Executor = Pick<typeof db, 'insert'>;
 
 export type AuditAction =
   | 'event.create'
+  | 'event.delete'
   | 'event.update'
   | 'event.ticketing_changed'
   | 'event.waitlisting_changed'

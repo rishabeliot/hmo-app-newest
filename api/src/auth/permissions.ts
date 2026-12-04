@@ -8,6 +8,7 @@ export const PERMISSIONS = [
   'events.read_assigned',
   'events.create',
   'events.update',
+  'events.delete',
   'attendees.read_full', // name, contact, price, payment mode, booking + ticket status
   'attendees.read_limited', // names and pass quantities, entry progress — no contact details, DOB or payment details
   'attendees.export',
@@ -38,6 +39,7 @@ export type StaffRole = 'partner' | 'bouncer';
 export const PLATFORM_ONLY: ReadonlySet<Permission> = new Set<Permission>([
   'events.read_all',
   'events.create',
+  'events.delete',
   'audit.read',
   'platform.manage',
 ]);

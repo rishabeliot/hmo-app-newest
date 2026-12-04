@@ -70,14 +70,22 @@ router.get('/', optionalAuth, async (req: Request, res: Response): Promise<void>
     };
   });
 
-  // Home hero: the featured event (an explicit admin choice). Fallback for events not yet
-  // migrated to is_featured: the soonest is_upcoming event — never "whichever row comes first".
+  // An event is over once ends_at has passed (else event_date + 36 h, as for door staff).
+  const now = Date.now();
+  const isOver = (e: { eventDate: Date; endsAt: Date | null; status: string }) =>
+    e.status === 'ended' || (e.endsAt ? +e.endsAt : +e.eventDate + 36 * 3600 * 1000) < now;
+
+  // Home hero: the featured event if it isn't over, else the next event that isn't over,
+  // else none (the page shows the "Notify me" empty state). A finished event is never the
+  // hero, whatever its old is_upcoming flag says.
+  const live = eventsWithFlags.filter((e) => !isOver(e));
   const upcoming =
-    eventsWithFlags.find((e) => e.isFeatured) ??
-    [...eventsWithFlags].filter((e) => e.isUpcoming).sort((a, b) => +new Date(a.eventDate) - +new Date(b.eventDate))[0] ??
+    live.find((e) => e.isFeatured) ??
+    [...live].sort((a, b) => +new Date(a.eventDate) - +new Date(b.eventDate))[0] ??
     null;
+  // Past Events: everything that is over, newest first.
   const past = eventsWithFlags
-    .filter((e) => !e.isUpcoming && e.id !== upcoming?.id)
+    .filter((e) => isOver(e))
     .sort((a, b) => new Date(b.eventDate).getTime() - new Date(a.eventDate).getTime());
 
   res.json({ upcoming, past });

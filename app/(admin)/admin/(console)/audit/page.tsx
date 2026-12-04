@@ -20,8 +20,8 @@ type Entry = {
 
 const ACTIONS = [
   "ticket.admit", "ticket.force_confirm", "attendee.add", "attendee.price_changed", "attendee.payment_mode_changed",
-  "attendee.quantity_changed", "attendees.export", "waitlist.promote", "event.create", "event.update",
-  "event.ticketing_changed", "event.waitlisting_changed", "staff.invite", "staff.invitation_accepted",
+  "attendees.export", "waitlist.promote", "event.create", "event.update",
+  "event.delete", "event.ticketing_changed", "event.waitlisting_changed", "ticketing.settings_changed", "fees.changed", "booking.manual_create", "staff.invite", "staff.invitation_accepted",
   "staff.invitation_revoked", "staff.revoke", "user.force_logout",
 ];
 

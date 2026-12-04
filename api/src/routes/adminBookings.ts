@@ -5,8 +5,8 @@
  *   GET  /admin/events/:id/bookings/export            attendees.export (columns by permission)
  *   POST /admin/events/:id/bookings                   payments.manage — manual / complimentary booking
  *   GET  /admin/tickets/:ticketId/qr                  tickets.manage — the booking's QR (PNG)
- *   GET  /admin/events/:id/notify                     notify.read (HMO admin only)
- *   GET  /admin/events/:id/notify/export              notify.read
+ *   GET  /admin/notify                                notify.read (HMO admin only) — all signups
+ *   GET  /admin/notify/export                         notify.read
  *
  * A booking is everything bought in one order: the ticket rows sharing razorpay_order_id
  * (`manual_<uuid>` for admin bookings), one row per person. Its lines group those rows by
@@ -316,40 +316,40 @@ router.get(
 );
 
 // ─── Notify list (HMO admin only) ────────────────────────────────────────────
+// One list across the platform: general signups ("next event") plus any for a specific
+// event. notify.read without an event is granted by the HMO admin role only.
 
-async function loadNotify(eventId: string) {
+async function loadNotify() {
   return db
-    .select({ id: notifySignups.id, email: notifySignups.email, createdAt: notifySignups.createdAt })
+    .select({ id: notifySignups.id, email: notifySignups.email, eventTitle: events.title, createdAt: notifySignups.createdAt })
     .from(notifySignups)
-    .where(eq(notifySignups.eventId, eventId))
+    .leftJoin(events, eq(events.id, notifySignups.eventId))
     .orderBy(desc(notifySignups.createdAt));
 }
 
 router.get(
-  '/events/:id/notify',
-  requirePermission('notify.read', byEventParam),
-  ah(async (req, res) => {
-    res.json({ signups: await loadNotify(req.eventId!) });
+  '/notify',
+  requirePermission('notify.read'),
+  ah(async (_req, res) => {
+    res.json({ signups: await loadNotify() });
   })
 );
 
 router.get(
-  '/events/:id/notify/export',
-  requirePermission('notify.read', byEventParam),
+  '/notify/export',
+  requirePermission('notify.read'),
   ah(async (req, res) => {
-    const rows = await loadNotify(req.eventId!);
+    const rows = await loadNotify();
     await audit(db, {
       actorUserId: req.staff!.userId,
       action: 'attendees.export',
-      eventId: req.eventId,
-      targetType: 'event',
-      targetId: req.eventId,
+      targetType: 'notify',
       details: { rows: rows.length, source: 'notify' },
     });
     res.setHeader('Content-Type', 'text/csv; charset=utf-8');
-    res.setHeader('Content-Disposition', `attachment; filename="notify-${req.eventId}.csv"`);
+    res.setHeader('Content-Disposition', 'attachment; filename="notify-list.csv"');
     res.setHeader('Cache-Control', 'no-store');
-    res.send(toCsv(['Email', 'Signed up'], rows.map((r) => [r.email, new Date(r.createdAt).toISOString()])));
+    res.send(toCsv(['Email', 'List', 'Signed up'], rows.map((r) => [r.email, r.eventTitle ?? 'Next event', new Date(r.createdAt).toISOString()])));
   })
 );
 

@@ -5,6 +5,7 @@ import Link from "next/link";
 import { track, identify } from "@/lib/analytics";
 import ProfileSidebar from "@/app/components/ProfileSidebar";
 import AuthBottomSheet from "@/app/components/AuthBottomSheet";
+import NotifySheet, { notifyStorageKey } from "@/app/components/NotifySheet";
 
 interface Event {
   id: string;
@@ -373,6 +374,14 @@ export default function EventsPage() {
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [authSheetOpen, setAuthSheetOpen] = useState(false);
   const [sidebarRefreshKey, setSidebarRefreshKey] = useState(0);
+  const [notifyOpen, setNotifyOpen] = useState(false);
+  /** Already on the general notify list (remembered on this device). */
+  const [onNotifyList, setOnNotifyList] = useState(false);
+  useEffect(() => {
+    try {
+      setOnNotifyList(localStorage.getItem(notifyStorageKey()) === "1");
+    } catch {}
+  }, []);
 
   // `silent` refreshes data in place without swapping the page for skeletons (used after login)
   const load = async ({ silent = false }: { silent?: boolean } = {}) => {
@@ -672,38 +681,32 @@ export default function EventsPage() {
                 </div>
               </div>
             ) : (
-              /* No upcoming event empty state */
-              <div
-                style={{
-                  border: "1px solid rgba(255,255,255,.14)",
-                  borderRadius: "6px",
-                  padding: "60px 20px",
-                  textAlign: "center",
-                }}
-              >
-                <p
-                  style={{
-                    fontFamily: "var(--font-dm-sans)",
-                    fontSize: "11px",
-                    fontWeight: 500,
-                    letterSpacing: ".14em",
-                    textTransform: "uppercase",
-                    color: "#A29FA8",
-                    margin: "0 0 8px",
-                  }}
-                >
-                  Next event coming
+              /* Nothing on sale: "the next one is coming" + Notify me (design: isEmpty) */
+              <div style={{ border: "1px solid rgba(255,255,255,.14)", borderRadius: "6px", padding: "20px", display: "flex", flexDirection: "column", gap: "12px" }}>
+                <span style={{ fontFamily: "var(--font-dm-sans)", fontSize: "11px", letterSpacing: ".14em", textTransform: "uppercase", color: "#A29FA8" }}>
+                  Next event &middot; To be announced
+                </span>
+                <h1 style={{ margin: 0, fontFamily: "var(--font-dm-sans)", fontWeight: 800, fontSize: "40px", lineHeight: 0.9, letterSpacing: "-.02em", textTransform: "uppercase", color: "#F2F0F3" }}>
+                  The next one is coming
+                </h1>
+                <p style={{ margin: 0, fontFamily: "var(--font-dm-sans)", fontSize: "15px", lineHeight: 1.5, color: "#C8C5CD" }}>
+                  We&apos;ll tell you the moment tickets go live.
                 </p>
-                <p
-                  style={{
-                    fontFamily: "var(--font-dm-sans)",
-                    fontSize: "14px",
-                    color: "#C8C5CD",
-                    margin: 0,
-                  }}
-                >
-                  Stay tuned for updates
-                </p>
+                {onNotifyList ? (
+                  <div style={{ marginTop: "6px", height: "52px", boxSizing: "border-box", border: "1px solid rgba(91,242,155,.4)", borderRadius: "2px", display: "flex", alignItems: "center", justifyContent: "space-between", padding: "0 20px", fontFamily: "var(--font-dm-sans)", fontSize: "16px", fontWeight: 500, color: "#F2F0F3" }}>
+                    You&apos;re on the list
+                    <span style={{ color: "#5BF29B", fontSize: "18px" }} aria-hidden>✓</span>
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => { track("notify_opened", { from: "home_empty" }); setNotifyOpen(true); }}
+                    style={{ marginTop: "6px", height: "52px", border: 0, borderRadius: "2px", background: "#F2F0F3", color: "#0A090C", fontFamily: "var(--font-dm-sans)", fontSize: "16px", fontWeight: 600, display: "flex", alignItems: "center", justifyContent: "space-between", padding: "0 20px", cursor: "pointer" }}
+                  >
+                    Notify me
+                    <span style={{ fontSize: "18px" }} aria-hidden>→</span>
+                  </button>
+                )}
               </div>
             )}
           </div>
@@ -848,6 +851,7 @@ export default function EventsPage() {
         />
       )}
 
+      <NotifySheet open={notifyOpen} onClose={() => setNotifyOpen(false)} onJoined={() => setOnNotifyList(true)} />
       <ProfileSidebar
         open={sidebarOpen}
         onClose={() => setSidebarOpen(false)}

@@ -4,7 +4,7 @@
  * Event console. Tabs appear by permission (from GET /admin/events/:id); every action is
  * re-checked by the API.
  *   HMO admin: Overview · Details · Venue · Page content · Tickets & phases · Fees · Media ·
- *              Bookings · Notify list · Scanner · Role Access
+ *              Bookings · Scanner · Role Access
  *   Partner:   Overview · Bookings (names + quantities) · Scanner · Role Access
  */
 import { Suspense, useCallback, useEffect, useState } from "react";
@@ -25,10 +25,9 @@ import { TicketsTab } from "../../../_components/event/TicketsTab";
 import { FeesTab } from "../../../_components/event/FeesTab";
 import { MediaTab } from "../../../_components/event/MediaTab";
 import { BookingsTab } from "../../../_components/event/BookingsTab";
-import { NotifyTab } from "../../../_components/event/NotifyTab";
 import { OverviewCards, type Stats } from "../../../_components/event/OverviewTab";
 
-type TabKey = "overview" | "details" | "venue" | "content" | "tickets" | "fees" | "media" | "bookings" | "notify" | "scanner" | "access";
+type TabKey = "overview" | "details" | "venue" | "content" | "tickets" | "fees" | "media" | "bookings" | "scanner" | "access";
 
 export default function AdminEventPage() {
   const eventId = useParams().id as string;
@@ -90,7 +89,6 @@ function EventConsole({ eventId }: { eventId: string }) {
     { key: "fees", label: "Fees", show: perms.has("payments.manage") },
     { key: "media", label: "Posters & set", show: perms.has("events.update") },
     { key: "bookings", label: "Bookings", show: perms.has("attendees.read_limited") },
-    { key: "notify", label: "Notify list", show: perms.has("notify.read") },
     { key: "scanner", label: "Scanner", show: perms.has("scanner.access") },
     { key: "access", label: "Role Access", show: perms.has("staff.read") },
   ];
@@ -190,7 +188,6 @@ function EventConsole({ eventId }: { eventId: string }) {
           onChanged={loadStats}
         />
       )}
-      {active === "notify" && <NotifyTab eventId={eventId} notify={showToast} />}
       {active === "scanner" && <Scanner eventId={eventId} showAttendeeList={perms.has("scanner.attendee_list")} />}
       {active === "access" && <StaffPanel eventId={eventId} perms={perms} notify={showToast} />}
 

@@ -8,7 +8,7 @@
 import { Router, type Request } from 'express';
 import { and, desc, eq, ilike, inArray, like, ne, or, sql } from 'drizzle-orm';
 import { db } from '../../../lib/db';
-import { eventAllowlist, events, tickets, users, waitlist } from '../../../lib/db/schema';
+import { auditLog, eventAllowlist, events, eventStaff, notifySignups, staffInvitations, ticketAdmissions, tickets, users, waitlist } from '../../../lib/db/schema';
 import { assertPermission, requirePermission } from '../middleware/auth';
 import { can, permissionsFor, PERMISSIONS, type Permission } from '../auth/permissions';
 import { ah, badRequest, HttpError, isUuid, notFound, requireUuid } from '../lib/http';
@@ -205,6 +205,46 @@ router.get(
       role: s.platformRole === 'hmo_admin' ? 'hmo_admin' : s.assignments.find((a) => a.eventId === event.id)?.role,
       paymentModes: PAYMENT_MODES,
     });
+  })
+);
+
+// DELETE /admin/events/:id — HMO admin only. Refused when anyone holds a confirmed ticket
+// (their QR codes must keep working: unpublish instead). Otherwise removes the event and
+// everything that only exists for it; the audit trail is kept (detached from the event).
+router.delete(
+  '/events/:id',
+  requirePermission('events.delete', byEventParam),
+  ah(async (req, res) => {
+    const eventId = req.eventId!;
+    const title = await db.transaction(async (tx) => {
+      const [event] = await tx.select().from(events).where(eq(events.id, eventId)).for('update');
+      if (!event) notFound('Event not found');
+      const [held] = await tx
+        .select({ n: sql<number>`COUNT(*)`.mapWith(Number) })
+        .from(tickets)
+        .where(and(eq(tickets.eventId, eventId), eq(tickets.bookingStatus, 'confirmed')));
+      if (held.n > 0) {
+        throw new HttpError(409, 'has_tickets', `${held.n} ${held.n === 1 ? 'person has a ticket' : 'people have tickets'} for this event, so it can't be deleted. Unpublish it instead to hide it.`);
+      }
+      await tx.delete(ticketAdmissions).where(eq(ticketAdmissions.eventId, eventId));
+      await tx.delete(tickets).where(eq(tickets.eventId, eventId)); // pending / cancelled only
+      await tx.delete(eventAllowlist).where(eq(eventAllowlist.eventId, eventId));
+      await tx.update(waitlist).set({ eventId: null }).where(eq(waitlist.eventId, eventId)); // back to the general waitlist
+      await tx.delete(notifySignups).where(eq(notifySignups.eventId, eventId));
+      await tx.delete(staffInvitations).where(eq(staffInvitations.eventId, eventId));
+      await tx.delete(eventStaff).where(eq(eventStaff.eventId, eventId));
+      await tx.update(auditLog).set({ eventId: null }).where(eq(auditLog.eventId, eventId)); // keep history
+      await tx.delete(events).where(eq(events.id, eventId)); // stages, tickets setup and prices cascade
+      await audit(tx, {
+        actorUserId: req.staff!.userId,
+        action: 'event.delete',
+        targetType: 'event',
+        targetId: eventId,
+        details: { title: event.title, slug: event.slug, status: event.status },
+      });
+      return event.title;
+    });
+    res.json({ ok: true, title });
   })
 );
 

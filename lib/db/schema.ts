@@ -12,6 +12,7 @@ import {
   primaryKey,
   index,
   uniqueIndex,
+  unique,
   check,
 } from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
@@ -317,12 +318,19 @@ export const auditLog = pgTable("audit_log", {
 
 // ─── Customer sign-ups (migration 0001) ──────────────────────────────────────
 
-/** Per-event "Notify me" signups (email only). HMO admin only: contains contact details. */
+/**
+ * "Notify me" signups (email only). HMO admin only: contains contact details.
+ * event_id NULL = the general list ("tell me when the next event is announced");
+ * set = a specific event (e.g. "tell me when tickets drop").
+ */
 export const notifySignups = pgTable("notify_signups", {
   id: uuid("id").primaryKey().defaultRandom(),
-  eventId: uuid("event_id").notNull().references(() => events.id),
+  eventId: uuid("event_id").references(() => events.id),
   /** Stored lower-cased. */
   email: varchar("email", { length: 150 }).notNull(),
   userId: uuid("user_id").references(() => users.id),
   createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
-}, (table) => [uniqueIndex("notify_signups_event_email_uq").on(table.eventId, table.email)]);
+}, (table) => [
+  // One signup per email per list; NULLS NOT DISTINCT so the general list is unique too.
+  unique("notify_signups_event_email_uq").on(table.eventId, table.email).nullsNotDistinct(),
+]);

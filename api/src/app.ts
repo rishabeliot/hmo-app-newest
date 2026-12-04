@@ -12,6 +12,7 @@ import adminStaffRouter from './routes/adminStaff';
 import adminTicketingRouter from './routes/adminTicketing';
 import adminBookingsRouter from './routes/adminBookings';
 import waitlistRouter from './routes/waitlist';
+import notifyRouter from './routes/notify';
 import { requireStaff } from './middleware/auth';
 import { errorHandler } from './lib/http';
 
@@ -43,6 +44,7 @@ export function createApp() {
     adminBookingsRouter
   );
   app.use('/waitlist', waitlistRouter);
+  app.use('/notify', notifyRouter);
   // /qr/:ticket_id and /qr-image/:token were public and unused; removed (CLAUDE.md tech debt #1).
 
   app.use(errorHandler);

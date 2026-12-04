@@ -772,7 +772,7 @@
           "name": "event_id",
           "type": "uuid",
           "primaryKey": false,
-          "notNull": true
+          "notNull": false
         },
         "email": {
           "name": "email",
@@ -794,29 +794,7 @@
           "default": "now()"
         }
       },
-      "indexes": {
-        "notify_signups_event_email_uq": {
-          "name": "notify_signups_event_email_uq",
-          "columns": [
-            {
-              "expression": "event_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "email",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
+      "indexes": {},
       "foreignKeys": {
         "notify_signups_event_id_events_id_fk": {
           "name": "notify_signups_event_id_events_id_fk",
@@ -846,7 +824,16 @@
         }
       },
       "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
+      "uniqueConstraints": {
+        "notify_signups_event_email_uq": {
+          "name": "notify_signups_event_email_uq",
+          "nullsNotDistinct": true,
+          "columns": [
+            "event_id",
+            "email"
+          ]
+        }
+      },
       "policies": {},
       "checkConstraints": {},
       "isRLSEnabled": false

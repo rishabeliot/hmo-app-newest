@@ -37,7 +37,7 @@ CREATE TABLE "event_staff" (
 --> statement-breakpoint
 CREATE TABLE "notify_signups" (
 	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
-	"event_id" uuid NOT NULL,
+	"event_id" uuid,
 	"email" varchar(150) NOT NULL,
 	"user_id" uuid,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL
@@ -184,6 +184,7 @@ ALTER TABLE "event_staff" ADD CONSTRAINT "event_staff_invited_by_users_id_fk" FO
 ALTER TABLE "event_staff" ADD CONSTRAINT "event_staff_revoked_by_users_id_fk" FOREIGN KEY ("revoked_by") REFERENCES "public"."users"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "notify_signups" ADD CONSTRAINT "notify_signups_event_id_events_id_fk" FOREIGN KEY ("event_id") REFERENCES "public"."events"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "notify_signups" ADD CONSTRAINT "notify_signups_user_id_users_id_fk" FOREIGN KEY ("user_id") REFERENCES "public"."users"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "notify_signups" ADD CONSTRAINT "notify_signups_event_email_uq" UNIQUE NULLS NOT DISTINCT("event_id","email");--> statement-breakpoint
 ALTER TABLE "staff_invitations" ADD CONSTRAINT "staff_invitations_event_id_events_id_fk" FOREIGN KEY ("event_id") REFERENCES "public"."events"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "staff_invitations" ADD CONSTRAINT "staff_invitations_invited_by_users_id_fk" FOREIGN KEY ("invited_by") REFERENCES "public"."users"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "staff_invitations" ADD CONSTRAINT "staff_invitations_accepted_user_id_users_id_fk" FOREIGN KEY ("accepted_user_id") REFERENCES "public"."users"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
@@ -197,7 +198,6 @@ CREATE INDEX "audit_log_created_at_idx" ON "audit_log" USING btree ("created_at"
 CREATE UNIQUE INDEX "event_staff_active_user_event_uq" ON "event_staff" USING btree ("user_id","event_id") WHERE "event_staff"."revoked_at" IS NULL;--> statement-breakpoint
 CREATE INDEX "event_staff_event_id_idx" ON "event_staff" USING btree ("event_id");--> statement-breakpoint
 CREATE INDEX "event_staff_user_id_idx" ON "event_staff" USING btree ("user_id");--> statement-breakpoint
-CREATE UNIQUE INDEX "notify_signups_event_email_uq" ON "notify_signups" USING btree ("event_id","email");--> statement-breakpoint
 CREATE UNIQUE INDEX "staff_invitations_open_uq" ON "staff_invitations" USING btree ("event_id","identifier_type","identifier") WHERE "staff_invitations"."accepted_at" IS NULL AND "staff_invitations"."revoked_at" IS NULL;--> statement-breakpoint
 CREATE INDEX "staff_invitations_identifier_idx" ON "staff_invitations" USING btree ("identifier_type","identifier");--> statement-breakpoint
 CREATE UNIQUE INDEX "ticket_admissions_ticket_uq" ON "ticket_admissions" USING btree ("ticket_id");--> statement-breakpoint

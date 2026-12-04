@@ -6,6 +6,7 @@ import { Gate } from "../../_components/Gate";
 import { adminFetch, errorMessage } from "../../_components/api";
 import { canPlatform, hasDashboard, isHmoAdmin, useStaff } from "../../_components/staff";
 import { formatDate } from "../../_components/ui";
+import { ConfirmDialog } from "../../_components/ConfirmDialog";
 
 type Event = {
   id: string;
@@ -40,6 +41,25 @@ function EventsList() {
   const [events, setEvents] = useState<Event[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [deleting, setDeleting] = useState<Event | null>(null);
+  const [deleteBusy, setDeleteBusy] = useState(false);
+  const [deleteError, setDeleteError] = useState("");
+  const canDelete = canPlatform(me, "events.delete");
+
+  async function confirmDelete() {
+    if (!deleting) return;
+    setDeleteBusy(true);
+    setDeleteError("");
+    try {
+      await adminFetch(`/api/admin/events/${deleting.id}`, { method: "DELETE" });
+      setEvents((list) => list.filter((e) => e.id !== deleting.id));
+      setDeleting(null);
+    } catch (e) {
+      setDeleteError(errorMessage(e));
+    } finally {
+      setDeleteBusy(false);
+    }
+  }
 
   useEffect(() => {
     adminFetch<{ events: Event[] }>("/api/admin/events")
@@ -91,18 +111,22 @@ function EventsList() {
 
       <div style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
         {events.map((event) => (
-          <button
+          <div
             key={event.id}
-            onClick={() => router.push(`/admin/events/${event.id}`)}
             className="glass"
+            style={{ display: "flex", alignItems: "stretch", borderRadius: "16px", border: "1px solid rgba(255,255,255,0.1)" }}
+          >
+          <button
+            onClick={() => router.push(`/admin/events/${event.id}`)}
             style={{
+              flex: 1,
+              minWidth: 0,
               borderRadius: "16px",
               padding: "16px",
               textAlign: "left",
               cursor: "pointer",
-              width: "100%",
               background: "transparent",
-              border: "1px solid rgba(255,255,255,0.1)",
+              border: "none",
             }}
           >
             <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "8px", marginBottom: "6px" }}>
@@ -126,8 +150,49 @@ function EventsList() {
               {event.venue ? ` · ${event.venue}` : ""}
             </p>
           </button>
+          {canDelete && (
+            <button
+              type="button"
+              onClick={() => { setDeleteError(""); setDeleting(event); }}
+              aria-label={`Delete ${event.title}`}
+              style={{
+                alignSelf: "center",
+                margin: "0 12px",
+                minHeight: "44px",
+                padding: "0 14px",
+                borderRadius: "22px",
+                background: "transparent",
+                border: "1px solid rgba(248,113,113,0.35)",
+                color: "#f87171",
+                fontFamily: "var(--font-dm-sans)",
+                fontSize: "13px",
+                cursor: "pointer",
+                whiteSpace: "nowrap",
+              }}
+            >
+              Delete
+            </button>
+          )}
+          </div>
         ))}
       </div>
+
+      <ConfirmDialog
+        open={deleting !== null}
+        title={`Delete ${deleting?.title ?? "this event"}?`}
+        body={
+          <>
+            This permanently deletes the event, its ticket setup and anything not yet paid for. It can&apos;t be undone.
+            Events where people already have tickets can&apos;t be deleted — unpublish those instead.
+            {deleteError && <span style={{ display: "block", color: "#f87171", marginTop: "10px" }}>{deleteError}</span>}
+          </>
+        }
+        confirmLabel="Delete event"
+        danger
+        busy={deleteBusy}
+        onConfirm={confirmDelete}
+        onCancel={() => setDeleting(null)}
+      />
     </div>
   );
 }
