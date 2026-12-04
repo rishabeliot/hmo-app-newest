@@ -118,7 +118,6 @@ export const FIELD_PERMISSION: Record<string, Permission> = {
   // Media
   backgroundImageUrl: 'events.update', // portrait poster (1080×1351)
   ticketVisualUrl: 'events.update', // landscape poster (3120×1200)
-  youtubeUrl: 'events.update', // Past Events: the full set
   // Sales settings
   salesOpenAt: 'tickets.manage',
   salesCloseAt: 'tickets.manage',
@@ -195,7 +194,6 @@ export function parseEventInput(body: Record<string, unknown>): Out {
 
   set('backgroundImageUrl', optUrl(body.backgroundImageUrl, 'portrait poster', true));
   set('ticketVisualUrl', optUrl(body.ticketVisualUrl, 'landscape poster', true));
-  set('youtubeUrl', optUrl(body.youtubeUrl, 'YouTube link', true));
 
   set('salesOpenAt', optDate(body.salesOpenAt, 'salesOpenAt'));
   set('salesCloseAt', optDate(body.salesCloseAt, 'salesCloseAt'));

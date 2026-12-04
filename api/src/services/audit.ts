@@ -27,7 +27,11 @@ export type AuditAction =
   | 'user.force_logout'
   | 'ticketing.settings_changed'
   | 'fees.changed'
-  | 'booking.manual_create';
+  | 'booking.manual_create'
+  | 'set.create'
+  | 'set.update'
+  | 'set.reorder'
+  | 'set.delete';
 
 export async function audit(
   exec: Executor,

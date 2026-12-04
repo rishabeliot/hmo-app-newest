@@ -16,6 +16,7 @@ export function AdminHeader() {
   if (hasDashboard(me)) links.push({ href: "/admin/events", label: isHmoAdmin(me) ? "Events" : "My events" });
   if (!hasDashboard(me) && scannerAssignments(me).length > 1) links.push({ href: "/admin/scan", label: "Choose event" });
   if (canPlatform(me, "platform.manage")) links.push({ href: "/admin/staff", label: "Role Access" });
+  if (canPlatform(me, "sets.manage")) links.push({ href: "/admin/sets", label: "Past sets" });
   if (canPlatform(me, "notify.read")) links.push({ href: "/admin/notify", label: "Notify list" });
   if (canPlatform(me, "audit.read")) links.push({ href: "/admin/audit", label: "Audit log" });
 

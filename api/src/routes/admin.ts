@@ -252,7 +252,7 @@ router.delete(
 const AUDITED_VALUE_FIELDS = new Set([
   'title', 'slug', 'status', 'isFeatured', 'eventDate', 'doorsOpenAt', 'lastEntryAt', 'startsAt', 'endsAt', 'venue', 'location',
   'city', 'ageLimit', 'salesOpenAt', 'salesCloseAt', 'isTicketingClosed', 'capacity', 'fewLeftThreshold',
-  'feeType', 'feeValue', 'feeApplies', 'gstRateBp', 'gstAppliesTo', 'priceDisplay', 'youtubeUrl',
+  'feeType', 'feeValue', 'feeApplies', 'gstRateBp', 'gstAppliesTo', 'priceDisplay',
 ]);
 
 // PATCH /admin/events/:id — edit any tab. Each field needs its own permission

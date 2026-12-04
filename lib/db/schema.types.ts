@@ -1,5 +1,5 @@
 import type { InferSelectModel, InferInsertModel } from "drizzle-orm";
-import type { users, events, eventAllowlist, tickets, waitlist, ticketStages, ticketPackages, ticketTypes, priceMatrix, eventStaff, staffInvitations, ticketAdmissions, auditLog, notifySignups } from "./schema";
+import type { users, events, eventAllowlist, tickets, waitlist, ticketStages, ticketPackages, ticketTypes, priceMatrix, eventStaff, staffInvitations, ticketAdmissions, auditLog, notifySignups, pastSets } from "./schema";
 export type { LineupItem, FaqItem } from "./schema";
 
 export type User = InferSelectModel<typeof users>;
@@ -16,6 +16,7 @@ export type StaffInvitation = InferSelectModel<typeof staffInvitations>;
 export type TicketAdmission = InferSelectModel<typeof ticketAdmissions>;
 export type AuditLogEntry = InferSelectModel<typeof auditLog>;
 export type NotifySignup = InferSelectModel<typeof notifySignups>;
+export type PastSet = InferSelectModel<typeof pastSets>;
 
 export type NewUser = InferInsertModel<typeof users>;
 export type NewEvent = InferInsertModel<typeof events>;

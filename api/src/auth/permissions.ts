@@ -28,6 +28,7 @@ export const PERMISSIONS = [
   'staff.invite_bouncer',
   'staff.revoke',
   'audit.read',
+  'sets.manage', // Past sets on the home page
   'platform.manage',
 ] as const;
 
@@ -41,6 +42,7 @@ export const PLATFORM_ONLY: ReadonlySet<Permission> = new Set<Permission>([
   'events.create',
   'events.delete',
   'audit.read',
+  'sets.manage',
   'platform.manage',
 ]);
 

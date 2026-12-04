@@ -87,7 +87,7 @@ function EventConsole({ eventId }: { eventId: string }) {
     { key: "content", label: "Page content", show: perms.has("events.update") },
     { key: "tickets", label: "Tickets", show: perms.has("tickets.manage") },
     { key: "fees", label: "Fees", show: perms.has("payments.manage") },
-    { key: "media", label: "Posters & set", show: perms.has("events.update") },
+    { key: "media", label: "Posters", show: perms.has("events.update") },
     { key: "bookings", label: "Bookings", show: perms.has("attendees.read_limited") },
     { key: "scanner", label: "Scanner", show: perms.has("scanner.access") },
     { key: "access", label: "Role Access", show: perms.has("staff.read") },

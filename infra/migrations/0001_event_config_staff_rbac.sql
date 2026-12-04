@@ -207,4 +207,27 @@ CREATE UNIQUE INDEX "events_one_featured_uq" ON "events" USING btree ("is_featur
 CREATE INDEX "tickets_event_id_idx" ON "tickets" USING btree ("event_id");--> statement-breakpoint
 ALTER TABLE "events" ADD CONSTRAINT "events_fee_value_nonneg" CHECK ("events"."fee_value" >= 0);--> statement-breakpoint
 ALTER TABLE "events" ADD CONSTRAINT "events_gst_rate_range" CHECK ("events"."gst_rate_bp" >= 0 AND "events"."gst_rate_bp" <= 10000);--> statement-breakpoint
-ALTER TABLE "events" ADD CONSTRAINT "events_capacity_nonneg" CHECK ("events"."capacity" IS NULL OR "events"."capacity" >= 0);
+ALTER TABLE "events" ADD CONSTRAINT "events_capacity_nonneg" CHECK ("events"."capacity" IS NULL OR "events"."capacity" >= 0);--> statement-breakpoint
+CREATE TABLE "past_sets" (
+	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+	"title" varchar(200) NOT NULL,
+	"subtitle" varchar(200),
+	"youtube_url" text NOT NULL,
+	"youtube_video_id" varchar(32) NOT NULL,
+	"thumbnail_url" text,
+	"sort_order" integer DEFAULT 0 NOT NULL,
+	"is_visible" boolean DEFAULT true NOT NULL,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL
+);
+--> statement-breakpoint
+CREATE INDEX "past_sets_order_idx" ON "past_sets" USING btree ("sort_order");--> statement-breakpoint
+-- Carry-over: every event's existing YouTube link becomes a past set, newest event first,
+-- titled with the event and its venue — so the home page's "Past events" list is unchanged.
+INSERT INTO "past_sets" ("title", "subtitle", "youtube_url", "youtube_video_id", "sort_order")
+SELECT "title", "venue", "youtube_url", "vid", (row_number() OVER (ORDER BY "event_date" DESC, "id") - 1)::int
+FROM (
+  SELECT e.*, substring(e."youtube_url" from '(?:v=|youtu\.be/|embed/|shorts/|live/)([A-Za-z0-9_-]{11})') AS "vid"
+  FROM "events" e
+  WHERE e."youtube_url" IS NOT NULL AND trim(e."youtube_url") <> ''
+) x
+WHERE "vid" IS NOT NULL;

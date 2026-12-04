@@ -334,3 +334,25 @@ export const notifySignups = pgTable("notify_signups", {
   // One signup per email per list; NULLS NOT DISTINCT so the general list is unique too.
   unique("notify_signups_event_email_uq").on(table.eventId, table.email).nullsNotDistinct(),
 ]);
+
+// ─── Past sets (migration 0001) ──────────────────────────────────────────────
+
+/**
+ * The home page's "Past events" list: recorded sets on YouTube, managed on their own
+ * admin page (not tied to events). Title and thumbnail are filled from the YouTube link.
+ */
+export const pastSets = pgTable("past_sets", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  title: varchar("title", { length: 200 }).notNull(),
+  /** The line under the title, e.g. the venue ("Concept01"). */
+  subtitle: varchar("subtitle", { length: 200 }),
+  youtubeUrl: text("youtube_url").notNull(),
+  youtubeVideoId: varchar("youtube_video_id", { length: 32 }).notNull(),
+  /** Optional override; empty = YouTube's own thumbnail. */
+  thumbnailUrl: text("thumbnail_url"),
+  /** Display order (ascending). */
+  sortOrder: integer("sort_order").default(0).notNull(),
+  isVisible: boolean("is_visible").default(true).notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+}, (table) => [index("past_sets_order_idx").on(table.sortOrder)]);
+

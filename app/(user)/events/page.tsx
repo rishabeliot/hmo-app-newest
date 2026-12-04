@@ -194,18 +194,19 @@ function VideoModal({ youtubeUrl, title, subtitle, onClose }: { youtubeUrl: stri
   );
 }
 
-function formatEventSubtitle(event: Event) {
-  const parts: string[] = [];
-  if (event.venue) parts.push(event.venue);
-  if (event.location) parts.push(event.location);
-  return parts.join(", ");
+/** A recorded set in the "Past events" list (GET /api/sets, managed in admin → Past sets). */
+interface PastSet {
+  id: string;
+  title: string;
+  subtitle: string | null;
+  youtubeUrl: string;
+  thumbnailUrl: string;
 }
 
-function PastEventRow({ event, onPlay }: { event: Event; onPlay: (event: Event) => void }) {
-  const ytId = event.youtubeUrl ? extractYouTubeId(event.youtubeUrl) : null;
+function PastEventRow({ set: event, onPlay }: { set: PastSet; onPlay: (set: PastSet) => void }) {
   const handleClick = () => {
-    track("past_event_clicked", { event_id: event.id });
-    if (event.youtubeUrl) onPlay(event);
+    track("past_set_clicked", { set_id: event.id });
+    onPlay(event);
   };
 
   return (
@@ -220,7 +221,7 @@ function PastEventRow({ event, onPlay }: { event: Event; onPlay: (event: Event) 
         background: "none",
         border: "none",
         borderBlockEnd: "1px solid rgba(255,255,255,.12)",
-        cursor: event.youtubeUrl ? "pointer" : "default",
+        cursor: "pointer",
         width: "100%",
         textAlign: "left",
         alignItems: "center",
@@ -239,7 +240,7 @@ function PastEventRow({ event, onPlay }: { event: Event; onPlay: (event: Event) 
       >
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img
-          src={ytId ? `https://img.youtube.com/vi/${ytId}/mqdefault.jpg` : (event.backgroundImageUrl ?? "")}
+          src={event.thumbnailUrl}
           alt={event.title}
           style={{
             width: "100%",
@@ -248,7 +249,7 @@ function PastEventRow({ event, onPlay }: { event: Event; onPlay: (event: Event) 
             display: "block",
           }}
         />
-        {event.youtubeUrl && (
+        {(
           <div
             style={{
               position: "absolute",
@@ -295,7 +296,7 @@ function PastEventRow({ event, onPlay }: { event: Event; onPlay: (event: Event) 
             fontVariantNumeric: "tabular-nums",
           }}
         >
-          {formatEventSubtitle(event)}
+          {event.subtitle}
         </p>
       </div>
     </button>
@@ -370,7 +371,8 @@ export default function EventsPage() {
   const [eventsData, setEventsData] = useState<EventsData | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [playingEvent, setPlayingEvent] = useState<Event | null>(null);
+  const [playingEvent, setPlayingEvent] = useState<PastSet | null>(null);
+  const [sets, setSets] = useState<PastSet[]>([]);
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [authSheetOpen, setAuthSheetOpen] = useState(false);
   const [sidebarRefreshKey, setSidebarRefreshKey] = useState(0);
@@ -388,10 +390,13 @@ export default function EventsPage() {
     if (!silent) setLoading(true);
     setError(null);
     try {
-      const [userRes, eventsRes] = await Promise.all([
+      const [userRes, eventsRes, setsRes] = await Promise.all([
         fetch("/api/auth/me").catch(() => null),
         fetch("/api/events"),
+        fetch("/api/sets").catch(() => null),
       ]);
+      const setsData = setsRes?.ok ? ((await setsRes.json()) as { sets: PastSet[] }) : null;
+      setSets(setsData?.sets ?? []);
       const userData = userRes?.ok ? await userRes.json() : null;
       if (userData?.email) identify(userData.email);
       if (!eventsRes.ok) {
@@ -413,10 +418,8 @@ export default function EventsPage() {
   }, []);
 
   const upcoming = eventsData?.upcoming;
-  // Only show past events that have YouTube sets, sorted newest first
-  const past = (eventsData?.past ?? [])
-    .filter((e) => e.youtubeUrl)
-    .sort((a, b) => new Date(b.eventDate).getTime() - new Date(a.eventDate).getTime());
+  // "Past events" = the recorded sets, in the order set in admin → Past sets
+  const past = sets;
 
   return (
     <main
@@ -757,8 +760,8 @@ export default function EventsPage() {
 
               {/* Past event rows */}
               <div style={{ display: "flex", flexDirection: "column" }}>
-                {past.map((event) => (
-                  <PastEventRow key={event.id} event={event} onPlay={setPlayingEvent} />
+                {past.map((set) => (
+                  <PastEventRow key={set.id} set={set} onPlay={setPlayingEvent} />
                 ))}
               </div>
 
@@ -842,11 +845,11 @@ export default function EventsPage() {
         </>
       )}
       {/* ── YouTube video modal ── */}
-      {playingEvent?.youtubeUrl && (
+      {playingEvent && (
         <VideoModal
           youtubeUrl={playingEvent.youtubeUrl}
           title={playingEvent.title}
-          subtitle={formatEventSubtitle(playingEvent)}
+          subtitle={playingEvent.subtitle ?? ""}
           onClose={() => setPlayingEvent(null)}
         />
       )}

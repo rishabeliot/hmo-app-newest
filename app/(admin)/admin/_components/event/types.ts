@@ -37,8 +37,6 @@ export type AdminEvent = EventFeeSettings & {
   backgroundImageUrl: string | null;
   /** Landscape poster (3120×1200): ticket page. */
   ticketVisualUrl: string | null;
-  /** Past events: the full set on YouTube. */
-  youtubeUrl: string | null;
 };
 
 export type TabProps = {
