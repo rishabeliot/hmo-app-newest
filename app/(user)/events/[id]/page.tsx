@@ -27,6 +27,11 @@ interface Event {
   isBooked: boolean;
   mapsUrl: string | null;
   defaultTicketPrice: number | null;
+  /** Full street address (admin → Venue); shown under the venue and copied by the copy button. */
+  address?: string | null;
+  /** Admin → Page content. Sections are hidden when empty. */
+  lineup?: { name: string; setTime?: string | null }[];
+  faqs?: { question: string; answer: string }[];
   /** Event-specific terms; empty = global terms. */
   terms?: string | null;
   // Fee settings (events.fee_* / gst_*); optional until every environment has migration 0001
@@ -112,21 +117,6 @@ const NAV_BTN: React.CSSProperties = {
   justifyContent: "center",
 };
 
-/* ── FAQ data (hardcoded for now) ── */
-const FAQS = [
-  { q: "Can I buy at the door?", a: "Only if we haven\u2019t sold out online, and at the final release price. Buying here is safer." },
-  { q: "Does my whole group need to arrive together?", a: "Group passes share one QR code. Each scan lets one person in, so you can arrive separately." },
-  { q: "Can I get a refund?", a: "Tickets are non-refundable. If we cancel the event, you\u2019ll be refunded in full automatically." },
-];
-
-/* ── Lineup data (hardcoded for now) ── */
-const LINEUP = [
-  { name: "Ishaan Rao", time: "10:00 \u2013 11:30" },
-  { name: "Sameera K", time: "11:30 \u2013 1:00" },
-  { name: "NULL/VOID (live)", time: "1:00 \u2013 2:30" },
-  { name: "Tarang b2b Oslo Fog", time: "2:30 \u2013 close" },
-];
-
 export default function EventDetailPage() {
   const params = useParams();
   const router = useRouter();
@@ -147,8 +137,10 @@ export default function EventDetailPage() {
   const [sidebarRefreshKey, setSidebarRefreshKey] = useState(0);
   const { message: toastMessage, visible: toastVisible, showToast } = useToast();
 
-  async function copyMapLink(url: string) {
-    track("venue_map_link_copied", { event_id: id });
+  /** Copies the venue address (or, without one, the map link). */
+  async function copyVenue(text: string, what: "address" | "map link") {
+    track(what === "address" ? "venue_address_copied" : "venue_map_link_copied", { event_id: id });
+    const url = text;
     try {
       // navigator.clipboard needs a secure context; phones on a LAN IP (http://) don't have one
       if (navigator.clipboard && window.isSecureContext) {
@@ -163,9 +155,9 @@ export default function EventDetailPage() {
         document.execCommand("copy");
         document.body.removeChild(ta);
       }
-      showToast("Map link copied");
+      showToast(what === "address" ? "Address copied" : "Map link copied");
     } catch {
-      showToast("Couldn't copy the link");
+      showToast(`Couldn't copy the ${what}`);
     }
   }
 
@@ -344,13 +336,16 @@ export default function EventDetailPage() {
                     <span style={{ fontSize: "15px", fontWeight: 500, color: "#F2F0F3" }}>
                       {[event.venue, event.location].filter(Boolean).join(", ")}
                     </span>
+                    {event.address && (
+                      <span style={{ fontSize: "13px", lineHeight: 1.45, color: "#A29FA8" }}>{event.address}</span>
+                    )}
                   </div>
-                  {event.mapsUrl && (
+                  {(event.mapsUrl || event.address) && (
                     <div style={{ display: "flex", alignItems: "center", flexShrink: 0, marginBottom: "-12px" }}>
                       {/* Copy map link */}
                       <button
-                        onClick={() => copyMapLink(event.mapsUrl!)}
-                        aria-label="Copy map link"
+                        onClick={() => (event.address ? copyVenue(event.address, "address") : copyVenue(event.mapsUrl!, "map link"))}
+                        aria-label={event.address ? "Copy address" : "Copy map link"}
                         style={{
                           width: "44px",
                           height: "44px",
@@ -368,7 +363,8 @@ export default function EventDetailPage() {
                           <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
                         </svg>
                       </button>
-                      {/* Open in Maps */}
+                      {/* Open in Maps (only with a map link) */}
+                      {event.mapsUrl && (
                       <a
                         href={event.mapsUrl}
                         target="_blank"
@@ -393,6 +389,7 @@ export default function EventDetailPage() {
                           <path d="M8 7h9v9" />
                         </svg>
                       </a>
+                      )}
                     </div>
                   )}
                 </div>
@@ -415,10 +412,10 @@ export default function EventDetailPage() {
               )}
 
               {/* ── Lineup ── */}
-              {LINEUP.length > 0 && (
+              {(event.lineup?.length ?? 0) > 0 && (
                 <div style={{ display: "flex", flexDirection: "column" }}>
                   <span style={{ ...LABEL, paddingBottom: "10px", borderBottom: BORDER }}>Lineup</span>
-                  {LINEUP.map((act, i) => (
+                  {event.lineup!.map((act, i) => (
                     <div
                       key={i}
                       style={{
@@ -441,7 +438,7 @@ export default function EventDetailPage() {
                           flexShrink: 0,
                         }}
                       >
-                        {act.time}
+                        {act.setTime}
                       </span>
                     </div>
                   ))}
@@ -449,10 +446,10 @@ export default function EventDetailPage() {
               )}
 
               {/* ── FAQs ── */}
-              {FAQS.length > 0 && (
+              {(event.faqs?.length ?? 0) > 0 && (
                 <div style={{ display: "flex", flexDirection: "column" }}>
                   <span style={{ ...LABEL, paddingBottom: "10px", borderBottom: BORDER }}>FAQs</span>
-                  {FAQS.map((faq, i) => (
+                  {event.faqs!.map((faq, i) => (
                     <div key={i} style={{ borderBottom: BORDER }}>
                       <button
                         onClick={() => setOpenFaq(openFaq === i ? -1 : i)}
@@ -474,7 +471,7 @@ export default function EventDetailPage() {
                           cursor: "pointer",
                         }}
                       >
-                        {faq.q}
+                        {faq.question}
                         <span style={{ fontSize: "18px", color: "#A29FA8", flexShrink: 0 }}>
                           {openFaq === i ? "\u2212" : "+"}
                         </span>
@@ -488,7 +485,7 @@ export default function EventDetailPage() {
                             color: "#C8C5CD",
                           }}
                         >
-                          {faq.a}
+                          {faq.answer}
                         </p>
                       )}
                     </div>

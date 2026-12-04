@@ -42,6 +42,8 @@ interface EventData {
   isBooked: boolean;
   /** Event-specific terms; empty = global terms. */
   terms?: string | null;
+  /** Admin → Page content → Age limit, e.g. "21+". */
+  ageLimit?: string | null;
   // Fee settings (events.fee_* / gst_*); optional until every environment has migration 0001
   feeType?: EventFeeSettings["feeType"];
   feeValue?: number;
@@ -659,7 +661,7 @@ export default function CheckoutPage() {
               >
                 event terms
               </span>
-              . Tickets are non-refundable. Entry is 21+ with ID.
+              . Tickets are non-refundable. Entry is {event?.ageLimit?.trim() || "21+"} with ID.
             </span>
           </div>
 

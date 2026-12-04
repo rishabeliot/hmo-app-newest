@@ -21,6 +21,8 @@ interface TicketData {
     venue: string | null;
     location: string | null;
     backgroundImageUrl: string | null;
+    /** Landscape poster (3120×1200) from admin → Posters. */
+    ticketVisualUrl?: string | null;
     mapsUrl: string | null;
     timeDisplay: string | null;
   } | null;
@@ -114,16 +116,16 @@ export default function TicketConfirmationPage() {
   return (
     <>
       <main className="min-h-dvh" style={{ backgroundColor: "#0A090C", paddingBottom: "24px" }}>
-        {/* Hero image — full width, object-fit: fill */}
-        {event?.backgroundImageUrl && (
+        {/* Poster: the landscape poster (2.6:1); falls back to the portrait one cropped */}
+        {(event?.ticketVisualUrl || event?.backgroundImageUrl) && (
           <div style={{ position: "relative" }}>
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img
-              src={event.backgroundImageUrl}
+              src={(event.ticketVisualUrl || event.backgroundImageUrl)!}
               alt={event.title}
               style={{
                 width: "100%",
-                aspectRatio: "16/9",
+                aspectRatio: event.ticketVisualUrl ? "2.6/1" : "16/9",
                 objectFit: "cover",
                 display: "block",
               }}
