@@ -530,49 +530,8 @@ export default function CheckoutPage() {
         {/* Divider */}
         <div style={{ height: "1px", background: "rgba(255,255,255,.12)", margin: "24px 20px 0" }} />
 
-        {/* Buyer section */}
+        {/* Group names, terms and delivery note */}
         <div style={{ padding: "20px" }}>
-          <p
-            style={{
-              fontFamily: "var(--font-dm-sans)",
-              fontSize: "11px",
-              fontWeight: 400,
-              color: "#A29FA8",
-              letterSpacing: "0.14em",
-              textTransform: "uppercase",
-              margin: "0 0 12px",
-            }}
-          >
-            Buyer
-          </p>
-          {authState === "authenticated" ? (
-            <p
-              style={{
-                fontFamily: "var(--font-dm-sans)",
-                fontSize: "14px",
-                fontWeight: 400,
-                color: "#C8C5CD",
-                margin: "0 0 20px",
-                lineHeight: 1.5,
-              }}
-            >
-              Ticket will be sent to your email and WhatsApp.
-            </p>
-          ) : (
-            <p
-              style={{
-                fontFamily: "var(--font-dm-sans)",
-                fontSize: "14px",
-                fontWeight: 400,
-                color: "#C8C5CD",
-                margin: "0 0 20px",
-                lineHeight: 1.5,
-              }}
-            >
-              {"You'll confirm your email with a code when you pay. Your cart stays as it is."}
-            </p>
-          )}
-
           {/* Group names accordion */}
           {totalPersons > 1 && (
             <div style={{ marginBottom: "20px" }}>
@@ -693,6 +652,32 @@ export default function CheckoutPage() {
               . Tickets are non-refundable. Entry is 21+ with ID.
             </span>
           </div>
+
+          {/* Where the ticket goes (logged in) / how login works at payment (logged out) */}
+          <p
+            style={{
+              display: "flex",
+              alignItems: "flex-start",
+              gap: "10px",
+              margin: "16px 0 0",
+              fontFamily: "var(--font-dm-sans)",
+              fontSize: "13px",
+              fontWeight: 400,
+              lineHeight: 1.5,
+              color: "#A29FA8",
+            }}
+          >
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden style={{ flexShrink: 0, marginTop: "2px" }}>
+              <circle cx="12" cy="12" r="10" />
+              <line x1="12" y1="7" x2="12" y2="13" />
+              <line x1="12" y1="17" x2="12.01" y2="17" />
+            </svg>
+            <span>
+              {authState === "authenticated"
+                ? "Ticket will be sent to your email and WhatsApp."
+                : "You'll confirm your email with a code when you pay. Your cart stays as it is."}
+            </span>
+          </p>
         </div>
       </main>
 
