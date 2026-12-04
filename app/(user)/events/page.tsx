@@ -698,7 +698,9 @@ export default function EventsPage() {
                 {onNotifyList ? (
                   <div style={{ marginTop: "6px", height: "52px", boxSizing: "border-box", border: "1px solid rgba(91,242,155,.4)", borderRadius: "2px", display: "flex", alignItems: "center", justifyContent: "space-between", padding: "0 20px", fontFamily: "var(--font-dm-sans)", fontSize: "16px", fontWeight: 500, color: "#F2F0F3" }}>
                     You&apos;re on the list
-                    <span style={{ color: "#5BF29B", fontSize: "18px" }} aria-hidden>✓</span>
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#5BF29B" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+                      <path d="M5 12.5l4.5 4.5L19 7.5" />
+                    </svg>
                   </div>
                 ) : (
                   <button
