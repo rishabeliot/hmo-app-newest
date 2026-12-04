@@ -8,6 +8,8 @@ import { track } from "@/lib/analytics";
 import AuthBottomSheet from "@/app/components/AuthBottomSheet";
 import PaymentLoader from "@/app/components/PaymentLoader";
 import ProfileSidebar from "@/app/components/ProfileSidebar";
+import EventTermsSheet from "@/app/components/EventTermsSheet";
+import { computeFees, type EventFeeSettings } from "@/lib/fees";
 
 interface CartItem {
   packageId: string | null;
@@ -35,6 +37,14 @@ interface EventData {
   isTicketingClosed: boolean;
   isAllowed: boolean;
   isBooked: boolean;
+  /** Event-specific terms; empty = global terms. */
+  terms?: string | null;
+  // Fee settings (events.fee_* / gst_*); optional until every environment has migration 0001
+  feeType?: EventFeeSettings["feeType"];
+  feeValue?: number;
+  feeApplies?: EventFeeSettings["feeApplies"];
+  gstRateBp?: number;
+  gstAppliesTo?: EventFeeSettings["gstAppliesTo"];
 }
 
 declare global {
@@ -43,8 +53,8 @@ declare global {
   }
 }
 
-const CONVENIENCE_FEE_RATE = 0.05; // 5%
-const GST_ON_FEE_RATE = 0.18; // 18% GST on convenience fee
+/** Used only if the API has not returned fee settings yet (database without migration 0001). */
+const LEGACY_FEES: EventFeeSettings = { feeType: "percent", feeValue: 500, feeApplies: "per_order", gstRateBp: 1800, gstAppliesTo: "fee" };
 
 function formatDate(dateStr: string) {
   const d = new Date(dateStr);
@@ -66,6 +76,7 @@ export default function CheckoutPage() {
   const [event, setEvent] = useState<EventData | null>(null);
   const [authState, setAuthState] = useState<"loading" | "authenticated" | "unauthenticated">("loading");
   const [accepted, setAccepted] = useState(false);
+  const [termsOpen, setTermsOpen] = useState(false);
   const [paying, setPaying] = useState(false);
   const [showAuthSheet, setShowAuthSheet] = useState(false);
   const [showLoader, setShowLoader] = useState(false);
@@ -107,12 +118,14 @@ export default function CheckoutPage() {
   }, [eventId]);
 
   const ticketsTotal = cart?.items.reduce((sum, item) => sum + item.price * item.quantity, 0) ?? 0;
-  const convenienceFee = Math.round(ticketsTotal * CONVENIENCE_FEE_RATE);
-  const gstOnFee = Math.round(convenienceFee * GST_ON_FEE_RATE);
-  const grandTotal = ticketsTotal + convenienceFee + gstOnFee;
-
   const totalPersons = cart?.items.reduce((sum, item) => sum + item.attendeeCount * item.quantity, 0) ?? 0;
   const totalPasses = cart?.items.reduce((sum, item) => sum + item.quantity, 0) ?? 0;
+
+  // Fee and GST come from the event's settings (admin can change or remove them).
+  const feeSettings: EventFeeSettings = event?.feeType
+    ? { feeType: event.feeType, feeValue: event.feeValue ?? 0, feeApplies: event.feeApplies ?? "per_order", gstRateBp: event.gstRateBp ?? 0, gstAppliesTo: event.gstAppliesTo ?? "fee" }
+    : LEGACY_FEES;
+  const { fee: convenienceFee, gst: gstOnFee, total: grandTotal } = computeFees(ticketsTotal, totalPasses, feeSettings);
 
   const fetchEvent = useCallback(async () => {
     const res = await fetch(`/api/events/${eventId}`);
@@ -481,8 +494,8 @@ export default function CheckoutPage() {
             label={`Tickets \u00B7 ${totalPasses} ${totalPasses === 1 ? "pass" : "passes"} \u00B7 ${totalPersons} ${totalPersons === 1 ? "person" : "people"}`}
             amount={ticketsTotal}
           />
-          <PriceRow label="Convenience fee" amount={convenienceFee} />
-          <PriceRow label="GST on fee \u00B7 18%" amount={gstOnFee} />
+          {convenienceFee > 0 && <PriceRow label="Convenience fee" amount={convenienceFee} />}
+          {gstOnFee > 0 && <PriceRow label="GST" amount={gstOnFee} />}
           <div style={{ height: "1px", background: "rgba(255,255,255,.12)", margin: "12px 0" }} />
           <div
             style={{
@@ -667,7 +680,17 @@ export default function CheckoutPage() {
               }}
               onClick={() => { if (!accepted) track("terms_accepted"); setAccepted(!accepted); }}
             >
-              I agree to the event terms. Tickets are non-refundable. Entry is 21+ with ID.
+              I agree to the{" "}
+              <span
+                role="link"
+                tabIndex={0}
+                onClick={(e) => { e.stopPropagation(); track("event_terms_opened", { event_id: eventId, from: "checkout" }); setTermsOpen(true); }}
+                onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); e.stopPropagation(); setTermsOpen(true); } }}
+                style={{ color: "#F2F0F3", textDecoration: "underline", textUnderlineOffset: "3px", textDecorationColor: "rgba(242,240,243,.5)", cursor: "pointer" }}
+              >
+                event terms
+              </span>
+              . Tickets are non-refundable. Entry is 21+ with ID.
             </span>
           </div>
         </div>
@@ -784,6 +807,7 @@ export default function CheckoutPage() {
         onClose={() => setShowAuthSheet(false)}
         onSuccess={handleAuthSuccess}
       />
+      <EventTermsSheet open={termsOpen} onClose={() => setTermsOpen(false)} eventTerms={event?.terms} />
       <Toast message={message} visible={visible} />
     </>
   );

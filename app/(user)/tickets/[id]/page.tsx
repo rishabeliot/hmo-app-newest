@@ -259,19 +259,22 @@ export default function TicketConfirmationPage() {
 
               {/* Right — info */}
               <div style={{ padding: "16px 16px 16px 16px", display: "flex", flexDirection: "column", justifyContent: "center" }}>
-                <p
-                  style={{
-                    fontFamily: "var(--font-dm-sans)",
-                    fontSize: "11px",
-                    fontWeight: 400,
-                    color: "rgba(10,9,12,.5)",
-                    letterSpacing: "0.14em",
-                    textTransform: "uppercase",
-                    margin: "0 0 8px",
-                  }}
-                >
-                  One code &middot; whole booking
-                </p>
+                {/* Only meaningful for group bookings: one QR, one scan per person */}
+                {totalAdmits > 1 && (
+                  <p
+                    style={{
+                      fontFamily: "var(--font-dm-sans)",
+                      fontSize: "11px",
+                      fontWeight: 400,
+                      color: "rgba(10,9,12,.5)",
+                      letterSpacing: "0.14em",
+                      textTransform: "uppercase",
+                      margin: "0 0 8px",
+                    }}
+                  >
+                    One code &middot; whole booking
+                  </p>
+                )}
                 <p
                   style={{
                     fontFamily: "var(--font-dm-sans)",

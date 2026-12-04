@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useMemo } from "react";
+import { useState, useMemo, useEffect } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import { useRouter } from "next/navigation";
 import { track } from "@/lib/analytics";
@@ -68,81 +68,71 @@ interface Props {
   onClose: () => void;
   event: EventInfo;
   pricing: PricingData;
+  /** Called with the number of passes in the cart whenever it changes. */
+  onCountChange?: (count: number) => void;
 }
 
-const pkgKey = (pkgId: string | null) => pkgId ?? "__default";
+/** Most passes of one ticket in a single order (matches the design). */
+const MAX_PER_TICKET = 10;
 
-export default function TicketBottomSheet({ open, onClose, event, pricing }: Props) {
+const rowKey = (p: { packageId: string | null; typeId: string | null }) => `${p.packageId ?? "-"}:${p.typeId ?? "-"}`;
+
+/**
+ * Ticket picker. Every priced ticket (package × type combination on sale now) is its own
+ * row with a − n + stepper; there is no separate option picker. To sell "Unlimited", add it
+ * as its own ticket in admin.
+ */
+export default function TicketBottomSheet({ open, onClose, event, pricing, onCountChange }: Props) {
   const router = useRouter();
-  // One entry per pass in the cart, per package: the type (e.g. À la carte / Unlimited)
-  // chosen for that pass. Lets one order mix types, e.g. 2× General admission with one of each.
-  const [passes, setPasses] = useState<Record<string, (string | null)[]>>({});
+  const [qty, setQty] = useState<Record<string, number>>({});
 
-  // Only show packages for the current on-sale stage
-  const currentPackages = useMemo(() => {
-    const pkgs = pricing.packages.length > 0 ? pricing.packages : [null];
-    return pkgs.map((pkg) => {
-      const pkgId = pkg?.id ?? null;
-      // Prices for every type of this package, in the event's type order
-      const prices = pricing.currentPrices.filter((p) => p.packageId === pkgId);
-      // Types actually on sale for this package (a type with no price can't be chosen)
-      const types = pricing.types.filter((t) => prices.some((p) => p.typeId === t.id));
-      return { pkg, prices, types };
-    });
+  // One row per priced combination, in package order then type order.
+  const rows = useMemo(() => {
+    const pkgOrder = new Map(pricing.packages.map((p, i) => [p.id, i]));
+    const typeOrder = new Map(pricing.types.map((t, i) => [t.id, i]));
+    const typeById = new Map(pricing.types.map((t) => [t.id, t]));
+    const multipleTypes = pricing.types.length > 1;
+    return [...pricing.currentPrices]
+      .sort((a, b) =>
+        (pkgOrder.get(a.packageId ?? "") ?? 0) - (pkgOrder.get(b.packageId ?? "") ?? 0) ||
+        (typeOrder.get(a.typeId ?? "") ?? 0) - (typeOrder.get(b.typeId ?? "") ?? 0))
+      .map((p) => {
+        const base = p.packageName ?? "General admission";
+        const name = multipleTypes && p.typeName ? `${base} · ${p.typeName}` : base;
+        return { key: rowKey(p), price: p, name, description: p.typeId ? typeById.get(p.typeId)?.description ?? null : null };
+      });
   }, [pricing]);
 
-  /** Default type for a new pass: the first type on sale (by sort order), e.g. À la carte. */
-  function defaultTypeFor(prices: CurrentPrice[], types: TicketType[]): string | null {
-    return types[0]?.id ?? prices[0]?.typeId ?? null;
-  }
-
-  function addPass(pkgId: string | null, prices: CurrentPrice[], types: TicketType[]) {
-    const typeId = defaultTypeFor(prices, types);
-    setPasses((prev) => ({ ...prev, [pkgKey(pkgId)]: [...(prev[pkgKey(pkgId)] ?? []), typeId] }));
-  }
-
-  /** Removes the most recently added pass of this package. */
-  function removePass(pkgId: string | null) {
-    setPasses((prev) => ({ ...prev, [pkgKey(pkgId)]: (prev[pkgKey(pkgId)] ?? []).slice(0, -1) }));
-  }
-
-  function setPassType(pkgId: string | null, index: number, typeId: string) {
-    setPasses((prev) => {
-      const list = [...(prev[pkgKey(pkgId)] ?? [])];
-      list[index] = typeId;
-      return { ...prev, [pkgKey(pkgId)]: list };
-    });
-  }
-
-  // Cart for checkout: passes grouped by (package, type). Same shape as before.
-  const cart: CartItem[] = useMemo(() => {
-    const items: CartItem[] = [];
-    for (const { pkg, prices } of currentPackages) {
-      const pkgId = pkg?.id ?? null;
-      for (const typeId of passes[pkgKey(pkgId)] ?? []) {
-        const price = prices.find((p) => p.typeId === typeId) ?? prices[0];
-        if (!price) continue;
-        const existing = items.find((c) => c.packageId === pkgId && c.typeId === price.typeId);
-        if (existing) {
-          existing.quantity += 1;
-        } else {
-          items.push({
-            packageId: pkgId,
-            typeId: price.typeId,
-            quantity: 1,
-            price: price.price,
-            packageName: price.packageName,
-            typeName: price.typeName,
-            attendeeCount: price.attendeeCount,
-          });
-        }
-      }
-    }
-    return items;
-  }, [passes, currentPackages]);
+  const cart: CartItem[] = useMemo(
+    () =>
+      rows
+        .filter((r) => (qty[r.key] ?? 0) > 0)
+        .map((r) => ({
+          packageId: r.price.packageId,
+          typeId: r.price.typeId,
+          quantity: qty[r.key],
+          price: r.price.price,
+          packageName: r.price.packageName,
+          typeName: r.price.typeName,
+          attendeeCount: r.price.attendeeCount,
+        })),
+    [rows, qty]
+  );
 
   const totalItems = cart.reduce((sum, c) => sum + c.quantity, 0);
+  const totalPeople = cart.reduce((sum, c) => sum + c.quantity * c.attendeeCount, 0);
   const totalPrice = cart.reduce((sum, c) => sum + c.price * c.quantity, 0);
+
+  useEffect(() => {
+    onCountChange?.(totalItems);
+  }, [totalItems, onCountChange]);
+
+  function change(key: string, delta: number) {
+    setQty((prev) => {
+      const next = Math.min(MAX_PER_TICKET, Math.max(0, (prev[key] ?? 0) + delta));
+      return { ...prev, [key]: next };
+    });
+  }
 
   function handleCheckout() {
     if (cart.length === 0) return;
@@ -205,187 +195,71 @@ export default function TicketBottomSheet({ open, onClose, event, pricing }: Pro
               <button
                 onClick={onClose}
                 aria-label="Close"
-                style={{ background: "none", border: "none", color: "rgba(255,255,255,0.6)", fontSize: "24px", cursor: "pointer", padding: "4px", lineHeight: 1 }}
+                style={{ width: "44px", height: "44px", background: "none", border: "none", color: "rgba(255,255,255,0.6)", fontSize: "24px", cursor: "pointer", lineHeight: 1 }}
               >
                 &times;
               </button>
             </div>
 
-            {/* Scrollable content */}
+            {/* Ticket rows */}
             <div style={{ flex: 1, overflowY: "auto", padding: "0 20px" }}>
-              {currentPackages.map(({ pkg, prices, types }) => {
-                const pkgId = pkg?.id ?? null;
-                const pkgPasses = passes[pkgKey(pkgId)] ?? [];
-                const qty = pkgPasses.length;
-                // Headline price = the default type's price (what one tap of + adds)
-                const defaultType = defaultTypeFor(prices, types);
-                const price = prices.find((p) => p.typeId === defaultType) ?? prices[0];
-                const displayPrice = price ? `\u20B9${price.price / 100}` : "\u2014";
-                const attendees = price?.attendeeCount ?? pkg?.attendeeCount ?? 1;
-                const pkgName = pkg?.name ?? "General admission";
-                const showTypeChoice = types.length > 1 && qty > 0;
-
+              {rows.map((r) => {
+                const q = qty[r.key] ?? 0;
+                const people = r.price.attendeeCount;
                 return (
-                  <div key={pkgId ?? "single"} style={{ padding: "14px 0", borderBottom: "1px solid rgba(255,255,255,.08)" }}>
-                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start" }}>
-                      <div style={{ flex: 1, minWidth: 0 }}>
-                        <p style={{ fontFamily: "var(--font-dm-sans)", fontSize: "16px", fontWeight: 700, color: "#F2F0F3", margin: 0 }}>
-                          {pkgName}
+                  <div
+                    key={r.key}
+                    style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "14px", padding: "14px 0", borderBottom: "1px solid rgba(255,255,255,.08)" }}
+                  >
+                    <div style={{ flex: 1, minWidth: 0, fontFamily: "var(--font-dm-sans)" }}>
+                      <p style={{ fontSize: "16px", fontWeight: 700, color: "#F2F0F3", margin: 0 }}>{r.name}</p>
+                      <p style={{ fontSize: "14px", color: "rgba(255,255,255,0.5)", margin: "2px 0 0", fontVariantNumeric: "tabular-nums" }}>
+                        {"₹"}{r.price.price / 100} &middot; {people} {people === 1 ? "person" : "people"}
+                      </p>
+                      {(r.description || people > 1) && (
+                        <p style={{ fontSize: "13px", color: "rgba(255,255,255,0.35)", margin: "4px 0 0", lineHeight: 1.4 }}>
+                          {r.description ?? `${people} entries on one QR code`}
                         </p>
-                        <p style={{ fontFamily: "var(--font-dm-sans)", fontSize: "14px", fontWeight: 400, color: "rgba(255,255,255,0.5)", margin: "2px 0 0" }}>
-                          {displayPrice} &middot; {attendees} {attendees === 1 ? "person" : "people"}
-                        </p>
-                        {attendees > 1 && (
-                          <p style={{ fontFamily: "var(--font-dm-sans)", fontSize: "13px", fontWeight: 400, color: "rgba(255,255,255,0.35)", margin: "4px 0 0" }}>
-                            {attendees} entries on one QR code
-                          </p>
-                        )}
-                      </div>
-
-                      {/* Stepper or + button */}
-                      {qty === 0 ? (
-                        <button
-                          onClick={() => addPass(pkgId, prices, types)}
-                          aria-label={`Add ${pkgName}`}
-                          style={{
-                            width: "44px",
-                            height: "44px",
-                            borderRadius: "2px",
-                            border: "1px solid rgba(255,255,255,0.15)",
-                            background: "none",
-                            color: "#F2F0F3",
-                            fontSize: "20px",
-                            cursor: "pointer",
-                            display: "flex",
-                            alignItems: "center",
-                            justifyContent: "center",
-                            flexShrink: 0,
-                            marginLeft: "12px",
-                          }}
-                        >
-                          +
-                        </button>
-                      ) : (
-                        <div
-                          style={{
-                            display: "flex",
-                            alignItems: "center",
-                            border: "1px solid rgba(255,255,255,0.15)",
-                            borderRadius: "2px",
-                            overflow: "hidden",
-                            flexShrink: 0,
-                            marginLeft: "12px",
-                          }}
-                        >
-                          <button
-                            onClick={() => removePass(pkgId)}
-                            aria-label={`Remove one ${pkgName}`}
-                            style={{ width: "44px", height: "44px", background: "none", border: "none", color: "white", fontSize: "18px", cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center" }}
-                          >
-                            &minus;
-                          </button>
-                          <span aria-live="polite" style={{ width: "28px", textAlign: "center", fontFamily: "var(--font-dm-sans)", fontSize: "15px", fontWeight: 600, color: "#F2F0F3" }}>
-                            {qty}
-                          </span>
-                          <button
-                            onClick={() => addPass(pkgId, prices, types)}
-                            aria-label={`Add another ${pkgName}`}
-                            style={{ width: "44px", height: "44px", background: "none", border: "none", color: "#F2F0F3", fontSize: "18px", cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center" }}
-                          >
-                            +
-                          </button>
-                        </div>
                       )}
                     </div>
 
-                    {/* Per-pass type choice: one row per pass, each defaulting to the first type */}
-                    {showTypeChoice && (
-                      <div style={{ marginTop: "12px", display: "flex", flexDirection: "column", gap: "12px" }}>
-                        {pkgPasses.map((passType, index) => (
-                          <div key={index} role="radiogroup" aria-label={`${pkgName} pass ${index + 1}`}>
-                            {qty > 1 && (
-                              <p style={{ fontFamily: "var(--font-dm-sans)", fontSize: "11px", fontWeight: 400, color: "#A29FA8", letterSpacing: "0.14em", textTransform: "uppercase", margin: "0 0 6px" }}>
-                                Pass {index + 1}
-                              </p>
-                            )}
-                            <div style={{ display: "flex", gap: "8px" }}>
-                              {types.map((type) => {
-                                const typePrice = prices.find((p) => p.typeId === type.id);
-                                const checked = passType === type.id;
-                                return (
-                                  <button
-                                    key={type.id}
-                                    role="radio"
-                                    aria-checked={checked}
-                                    onClick={() => setPassType(pkgId, index, type.id)}
-                                    style={{
-                                      flex: 1,
-                                      minHeight: "44px",
-                                      padding: "12px 10px",
-                                      borderRadius: "2px",
-                                      background: checked ? "rgba(255,255,255,0.08)" : "rgba(255,255,255,0.02)",
-                                      border: `1px solid ${checked ? "rgba(255,255,255,0.5)" : "rgba(255,255,255,0.12)"}`,
-                                      color: "#F2F0F3",
-                                      cursor: "pointer",
-                                      textAlign: "left",
-                                      display: "flex",
-                                      gap: "10px",
-                                      alignItems: "flex-start",
-                                    }}
-                                  >
-                                    {/* Checkbox */}
-                                    <span
-                                      aria-hidden
-                                      style={{
-                                        width: "18px",
-                                        height: "18px",
-                                        flexShrink: 0,
-                                        marginTop: "1px",
-                                        borderRadius: "2px",
-                                        border: `1px solid ${checked ? "#F2F0F3" : "rgba(255,255,255,0.35)"}`,
-                                        background: checked ? "#F2F0F3" : "transparent",
-                                        color: "#0A090C",
-                                        fontSize: "13px",
-                                        fontWeight: 800,
-                                        lineHeight: "16px",
-                                        textAlign: "center",
-                                      }}
-                                    >
-                                      {checked ? "✓" : ""}
-                                    </span>
-                                    <span style={{ minWidth: 0 }}>
-                                      <span style={{ display: "block", fontFamily: "var(--font-dm-sans)", fontSize: "14px", fontWeight: 700, color: "#F2F0F3" }}>
-                                        {type.name}
-                                      </span>
-                                      {typePrice && (
-                                        <span style={{ display: "block", fontFamily: "var(--font-dm-sans)", fontSize: "12px", fontWeight: 400, color: "rgba(255,255,255,0.5)", marginTop: "2px" }}>
-                                          {"₹"}{typePrice.price / 100}
-                                        </span>
-                                      )}
-                                      {/* Descriptions only on the first row, so 5 passes don't repeat them 5 times */}
-                                      {index === 0 && type.description && (
-                                        <span style={{ display: "block", fontFamily: "var(--font-dm-sans)", fontSize: "11px", fontWeight: 400, color: "rgba(255,255,255,0.35)", marginTop: "4px", lineHeight: 1.3 }}>
-                                          {type.description}
-                                        </span>
-                                      )}
-                                    </span>
-                                  </button>
-                                );
-                              })}
-                            </div>
-                          </div>
-                        ))}
+                    {q === 0 ? (
+                      <button
+                        onClick={() => change(r.key, 1)}
+                        aria-label={`Add ${r.name}`}
+                        style={{ width: "44px", height: "44px", borderRadius: "2px", border: "1px solid rgba(255,255,255,0.15)", background: "none", color: "#F2F0F3", fontSize: "20px", cursor: "pointer", flexShrink: 0 }}
+                      >
+                        +
+                      </button>
+                    ) : (
+                      <div style={{ display: "flex", alignItems: "center", border: "1px solid rgba(255,255,255,0.24)", borderRadius: "2px", flexShrink: 0 }}>
+                        <button
+                          onClick={() => change(r.key, -1)}
+                          aria-label={`Remove one ${r.name}`}
+                          style={{ width: "44px", height: "44px", background: "none", border: "none", color: "#F2F0F3", fontSize: "18px", cursor: "pointer" }}
+                        >
+                          &minus;
+                        </button>
+                        <span aria-live="polite" style={{ width: "26px", textAlign: "center", fontFamily: "var(--font-dm-sans)", fontSize: "15px", fontWeight: 600, color: "#F2F0F3", fontVariantNumeric: "tabular-nums" }}>
+                          {q}
+                        </span>
+                        <button
+                          onClick={() => change(r.key, 1)}
+                          disabled={q >= MAX_PER_TICKET}
+                          aria-label={`Add another ${r.name}`}
+                          style={{ width: "44px", height: "44px", background: "none", border: "none", color: q >= MAX_PER_TICKET ? "rgba(255,255,255,.3)" : "#F2F0F3", fontSize: "18px", cursor: q >= MAX_PER_TICKET ? "default" : "pointer" }}
+                        >
+                          +
+                        </button>
                       </div>
                     )}
                   </div>
                 );
               })}
-
-              {/* Bottom spacer */}
-              <div style={{ height: "80px" }} />
+              <div style={{ height: "16px" }} />
             </div>
 
-            {/* Fixed bottom bar */}
+            {/* Footer */}
             <div
               style={{
                 borderTop: "1px solid rgba(255,255,255,0.1)",
@@ -394,22 +268,25 @@ export default function TicketBottomSheet({ open, onClose, event, pricing }: Pro
                 display: "flex",
                 alignItems: "center",
                 justifyContent: "space-between",
+                gap: "12px",
                 background: "#0A090C",
+                fontFamily: "var(--font-dm-sans)",
               }}
             >
               <div>
                 {totalItems > 0 ? (
-                  <p style={{ fontFamily: "var(--font-dm-sans)", fontSize: "14px", fontWeight: 400, color: "#F2F0F3", margin: 0 }}>
-                    {totalItems} {totalItems === 1 ? "pass" : "passes"} &middot; &#x20B9;{totalPrice / 100}
-                  </p>
+                  <>
+                    <p style={{ fontSize: "15px", fontWeight: 600, color: "#F2F0F3", margin: 0, fontVariantNumeric: "tabular-nums" }}>
+                      {totalItems} {totalItems === 1 ? "pass" : "passes"} &middot; &#x20B9;{totalPrice / 100}
+                    </p>
+                    <p style={{ fontSize: "12px", color: "rgba(255,255,255,0.4)", margin: "2px 0 0" }}>
+                      {totalPeople} {totalPeople === 1 ? "person" : "people"}
+                    </p>
+                  </>
                 ) : (
                   <>
-                    <p style={{ fontFamily: "var(--font-dm-sans)", fontSize: "14px", fontWeight: 700, color: "#F2F0F3", margin: 0 }}>
-                      No tickets yet
-                    </p>
-                    <p style={{ fontFamily: "var(--font-dm-sans)", fontSize: "12px", fontWeight: 400, color: "rgba(255,255,255,0.4)", margin: "2px 0 0" }}>
-                      Tap + to add
-                    </p>
+                    <p style={{ fontSize: "14px", fontWeight: 700, color: "#F2F0F3", margin: 0 }}>No tickets yet</p>
+                    <p style={{ fontSize: "12px", color: "rgba(255,255,255,0.4)", margin: "2px 0 0" }}>Tap + to add</p>
                   </>
                 )}
               </div>
@@ -417,18 +294,21 @@ export default function TicketBottomSheet({ open, onClose, event, pricing }: Pro
                 onClick={handleCheckout}
                 disabled={totalItems === 0}
                 style={{
-                  padding: "12px 28px",
+                  height: "52px",
+                  padding: "0 22px",
                   borderRadius: "2px",
                   background: totalItems > 0 ? "#F2F0F3" : "rgba(255,255,255,0.1)",
                   border: "none",
                   color: totalItems > 0 ? "#0A090C" : "rgba(255,255,255,0.3)",
                   fontFamily: "var(--font-dm-sans)",
-                  fontSize: "15px",
+                  fontSize: "16px",
                   fontWeight: 700,
                   cursor: totalItems > 0 ? "pointer" : "default",
+                  fontVariantNumeric: "tabular-nums",
+                  whiteSpace: "nowrap",
                 }}
               >
-                Checkout
+                {totalItems > 0 ? `Checkout (${totalItems})` : "Checkout"}
               </button>
             </div>
           </motion.div>

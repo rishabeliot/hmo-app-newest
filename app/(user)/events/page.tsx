@@ -817,7 +817,7 @@ export default function EventsPage() {
               >
                 Instagram
               </a>
-              <a href="mailto:hello@hearmeout.in" style={{ color: "inherit", textDecoration: "none" }}>
+              <a href="mailto:hearmeout.work@gmail.com" style={{ color: "inherit", textDecoration: "none" }}>
                 Contact
               </a>
             </div>

@@ -7,6 +7,8 @@ import TicketBottomSheet from "@/app/components/TicketBottomSheet";
 import ProfileSidebar from "@/app/components/ProfileSidebar";
 import AuthBottomSheet from "@/app/components/AuthBottomSheet";
 import { Toast, useToast } from "@/app/components/Toast";
+import EventTermsSheet from "@/app/components/EventTermsSheet";
+import { extrasLabel, type EventFeeSettings } from "@/lib/fees";
 
 interface Event {
   id: string;
@@ -24,6 +26,14 @@ interface Event {
   isBooked: boolean;
   mapsUrl: string | null;
   defaultTicketPrice: number | null;
+  /** Event-specific terms; empty = global terms. */
+  terms?: string | null;
+  // Fee settings (events.fee_* / gst_*); optional until every environment has migration 0001
+  feeType?: EventFeeSettings["feeType"];
+  feeValue?: number;
+  feeApplies?: EventFeeSettings["feeApplies"];
+  gstRateBp?: number;
+  gstAppliesTo?: EventFeeSettings["gstAppliesTo"];
 }
 
 interface PricingData {
@@ -125,6 +135,9 @@ export default function EventDetailPage() {
   const [pricing, setPricing] = useState<PricingData | null>(null);
   const [loading, setLoading] = useState(true);
   const [showTickets, setShowTickets] = useState(false);
+  const [termsOpen, setTermsOpen] = useState(false);
+  /** Passes in the ticket sheet's cart, shown as a badge on "Get tickets". */
+  const [cartCount, setCartCount] = useState(0);
   const [openFaq, setOpenFaq] = useState(-1);
   const [entered, setEntered] = useState(false);
   const pageRef = useRef<HTMLDivElement>(null);
@@ -475,10 +488,17 @@ export default function EventDetailPage() {
                       )}
                     </div>
                   ))}
-                  <a
-                    href="#"
+                  <button
+                    type="button"
+                    onClick={() => { track("event_terms_opened", { event_id: id, from: "event_page" }); setTermsOpen(true); }}
                     style={{
+                      alignSelf: "flex-start",
+                      minHeight: "44px",
                       padding: "14px 0 0",
+                      background: "none",
+                      border: "none",
+                      cursor: "pointer",
+                      fontFamily: "inherit",
                       fontSize: "14px",
                       color: "#F2F0F3",
                       textDecoration: "underline",
@@ -487,7 +507,7 @@ export default function EventDetailPage() {
                     }}
                   >
                     Event terms
-                  </a>
+                  </button>
                 </div>
               )}
             </div>
@@ -532,7 +552,9 @@ export default function EventDetailPage() {
                     <span style={{ fontSize: "14px", fontWeight: 400, color: "#C8C5CD" }}>onwards</span>
                   </span>
                 )}
-                <span style={{ fontSize: "12px", color: "#A29FA8" }}>+ fees &amp; GST</span>
+                {event.feeType && extrasLabel(event as EventFeeSettings) && (
+                  <span style={{ fontSize: "12px", color: "#A29FA8" }}>{extrasLabel(event as EventFeeSettings)}</span>
+                )}
               </div>
               <button
                 onClick={() => {
@@ -556,6 +578,14 @@ export default function EventDetailPage() {
                 }}
               >
                 Get tickets
+                {cartCount > 0 && (
+                  <span
+                    aria-label={`${cartCount} in cart`}
+                    style={{ minWidth: "24px", height: "24px", borderRadius: "12px", background: "#0A090C", color: "#F2F0F3", fontSize: "13px", fontWeight: 600, display: "flex", alignItems: "center", justifyContent: "center", padding: "0 6px", boxSizing: "border-box", fontVariantNumeric: "tabular-nums" }}
+                  >
+                    {cartCount}
+                  </span>
+                )}
               </button>
             </div>
           </div>
@@ -569,8 +599,11 @@ export default function EventDetailPage() {
           onClose={() => setShowTickets(false)}
           event={event}
           pricing={pricing}
+          onCountChange={setCartCount}
         />
       )}
+
+      <EventTermsSheet open={termsOpen} onClose={() => setTermsOpen(false)} eventTerms={event?.terms} />
 
       <ProfileSidebar
         open={sidebarOpen}

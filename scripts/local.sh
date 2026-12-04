@@ -103,6 +103,7 @@ case "$branch" in
     red "  Do NOT use the checkout \"dev bypass\" button — it issues real free tickets."
     ;;
   "$DEV_BRANCH") green "✓ utkarsh-dev ($DEV_BRANCH)" ;;
+  "br-odd-snow-ah4ntlhg") green "✓ merge-test-3 (migrated copy of production, for admin-merge work)" ;;
   ERROR*|"")    fail "could not reach the database: ${branch#ERROR }" ;;
   *)            yellow "  ! unknown branch: $branch" ;;
 esac
