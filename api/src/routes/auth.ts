@@ -87,7 +87,14 @@ router.post('/verify-otp', async (req: Request, res: Response): Promise<void> =>
   // Identity only: roles are resolved from the DB on each request, never from the token.
   const token = signCustomerToken(user);
 
-  res.status(200).json({ token, is_new_user: user.name === null });
+  res.status(200).json({
+    token,
+    is_new_user: user.name === null,
+    // Ask for the profile step whenever the name or the WhatsApp number is missing — not only
+    // for brand-new accounts (manual bookings and group guests create accounts without a phone).
+    needs_profile: !user.name || !user.phoneNumber,
+    name: user.name,
+  });
 });
 
 export default router;

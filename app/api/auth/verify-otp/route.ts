@@ -16,9 +16,14 @@ export async function POST(req: NextRequest) {
     return NextResponse.json(data, { status: res.status });
   }
 
-  const { token, is_new_user } = data as { token: string; is_new_user: boolean };
+  const { token, is_new_user, needs_profile, name } = data as {
+    token: string;
+    is_new_user: boolean;
+    needs_profile?: boolean;
+    name?: string | null;
+  };
 
-  const response = NextResponse.json({ is_new_user });
+  const response = NextResponse.json({ is_new_user, needs_profile: needs_profile ?? is_new_user, name: name ?? null });
   response.cookies.set("hmo_jwt", token, {
     httpOnly: true,
     sameSite: "lax",

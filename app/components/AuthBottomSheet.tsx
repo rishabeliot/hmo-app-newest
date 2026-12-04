@@ -33,6 +33,8 @@ export default function AuthBottomSheet({ open, onClose, onSuccess }: AuthBottom
   const [profilePhone, setProfilePhone] = useState("");
   const [profileDob, setProfileDob] = useState("");
   const [profileError, setProfileError] = useState("");
+  /** Existing account that is only missing details (e.g. no WhatsApp number). */
+  const [returningUser, setReturningUser] = useState(false);
 
   // Reset state when sheet opens
   useEffect(() => {
@@ -47,6 +49,7 @@ export default function AuthBottomSheet({ open, onClose, onSuccess }: AuthBottom
       setProfilePhone("");
       setProfileDob("");
       setProfileError("");
+      setReturningUser(false);
     }
   }, [open]);
 
@@ -129,7 +132,9 @@ export default function AuthBottomSheet({ open, onClose, onSuccess }: AuthBottom
       }
       track("login_completed", { is_new_user: data.is_new_user });
       fetch("/api/auth/me").then((r) => r.json()).then((u) => { if (u?.email) identify(u.email); }).catch(() => {});
-      if (data.is_new_user) {
+      if (data.needs_profile ?? data.is_new_user) {
+        setReturningUser(!data.is_new_user);
+        if (data.name) setProfileName(data.name);
         setPhase("profile");
       } else {
         onSuccess(false, email);
@@ -544,7 +549,7 @@ export default function AuthBottomSheet({ open, onClose, onSuccess }: AuthBottom
                       textTransform: "uppercase",
                     }}
                   >
-                    New here?
+                    {returningUser ? "One more thing" : "New here?"}
                   </h2>
                   <p
                     style={{
@@ -555,7 +560,7 @@ export default function AuthBottomSheet({ open, onClose, onSuccess }: AuthBottom
                       margin: "0 0 28px",
                     }}
                   >
-                    Just a few details for your booking.
+                    {returningUser ? "Add your WhatsApp number so we can send your ticket there." : "Just a few details for your booking."}
                   </p>
 
                   {/* Full name */}

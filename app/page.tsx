@@ -94,7 +94,7 @@ function LoginPopup({ onClose }: { onClose: () => void }) {
       }
       track("login_completed", { is_new_user: data.is_new_user });
       fetch("/api/auth/me").then((r) => r.json()).then((u) => { if (u?.email) identify(u.email); }).catch(() => {});
-      if (data.is_new_user) {
+      if (data.needs_profile ?? data.is_new_user) {
         router.push(`/complete-profile?email=${encodeURIComponent(email)}&redirect=/bookings`);
       } else {
         router.push("/bookings");
