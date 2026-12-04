@@ -174,6 +174,8 @@ export function resolveCurrentPrices(pricing: Awaited<ReturnType<typeof getEvent
       return {
         packageId,
         packageName: pkg?.name ?? null,
+        /** Shown under the ticket: the package's description, else the type's. */
+        description: pkg?.description ?? typ?.description ?? null,
         typeId,
         typeName: typ?.name ?? null,
         price: row ? row.price : pricing.defaultPrice * attendeeCount,

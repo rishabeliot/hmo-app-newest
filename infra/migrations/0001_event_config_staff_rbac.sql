@@ -95,6 +95,7 @@ ALTER TABLE "events" ADD COLUMN "gst_applies_to" "gst_base" DEFAULT 'fee' NOT NU
 ALTER TABLE "events" ADD COLUMN "price_display" "price_display" DEFAULT 'separate' NOT NULL;--> statement-breakpoint
 ALTER TABLE "users" ADD COLUMN "platform_role" "platform_role" DEFAULT 'user' NOT NULL;--> statement-breakpoint
 ALTER TABLE "users" ADD COLUMN "token_version" integer DEFAULT 0 NOT NULL;--> statement-breakpoint
+ALTER TABLE "ticket_packages" ADD COLUMN "description" text;--> statement-breakpoint
 -- ─── Hand-written carry-over of existing data ───────────────────────────────
 -- Slugs from titles ("HMO 365" -> "hmo-365"), de-duplicated with -2, -3 … by creation order.
 UPDATE "events" e SET "slug" = s.slug FROM (

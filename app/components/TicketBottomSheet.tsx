@@ -33,6 +33,8 @@ interface CurrentPrice {
   packageName: string | null;
   typeId: string | null;
   typeName: string | null;
+  /** The ticket's description (package, else type). */
+  description?: string | null;
   price: number;
   unitPrice: number;
   attendeeCount: number;
@@ -99,7 +101,8 @@ export default function TicketBottomSheet({ open, onClose, event, pricing, onCou
       .map((p) => {
         const base = p.packageName ?? "General admission";
         const name = multipleTypes && p.typeName ? `${base} · ${p.typeName}` : base;
-        return { key: rowKey(p), price: p, name, description: p.typeId ? typeById.get(p.typeId)?.description ?? null : null };
+        const description = p.description ?? (p.typeId ? typeById.get(p.typeId)?.description ?? null : null);
+        return { key: rowKey(p), price: p, name, description };
       });
   }, [pricing]);
 

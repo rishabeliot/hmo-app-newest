@@ -1352,6 +1352,12 @@
           "primaryKey": false,
           "notNull": true
         },
+        "description": {
+          "name": "description",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
         "attendee_count": {
           "name": "attendee_count",
           "type": "integer",

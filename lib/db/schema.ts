@@ -156,6 +156,8 @@ export const ticketPackages = pgTable("ticket_packages", {
     .notNull()
     .references(() => events.id, { onDelete: "cascade" }),
   name: varchar("name", { length: 100 }).notNull(),
+  /** Shown under the ticket on the event page (e.g. "Entry all night. No re-entry."). (migration 0001) */
+  description: text("description"),
   attendeeCount: integer("attendee_count").notNull().default(1),
   sortOrder: integer("sort_order").notNull().default(0),
   createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),

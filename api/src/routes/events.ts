@@ -1,10 +1,24 @@
 import { Router, Request, Response } from 'express';
 import { db, events as eventsTable, eventAllowlist } from '../../../lib/db';
-import { eq } from 'drizzle-orm';
+import { and, eq, ne, or } from 'drizzle-orm';
 import { optionalAuth } from '../middleware/auth';
 import { getEventPricing, resolveCurrentPrices } from '../services/pricing';
+import { isUuid } from '../lib/http';
 
 const router = Router();
+
+/** Customers never see drafts. */
+const visible = ne(eventsTable.status, 'draft');
+
+/** Finds a visible event by slug ("hmo-365") or, for old links, by id. */
+async function findVisibleEvent(idOrSlug: string) {
+  const slug = idOrSlug.trim().toLowerCase();
+  const match = isUuid(idOrSlug)
+    ? or(eq(eventsTable.id, idOrSlug), eq(eventsTable.slug, slug))
+    : eq(eventsTable.slug, slug);
+  const [event] = await db.select().from(eventsTable).where(and(match, visible));
+  return event ?? null;
+}
 
 router.get('/', optionalAuth, async (req: Request, res: Response): Promise<void> => {
   try {
@@ -12,7 +26,7 @@ router.get('/', optionalAuth, async (req: Request, res: Response): Promise<void>
 
   // Fetch events and allowlist in parallel (single DB round-trip each)
   const [allEvents, allowlistRows] = await Promise.all([
-    db.select().from(eventsTable),
+    db.select().from(eventsTable).where(visible),
     userId
       ? db.select().from(eventAllowlist).where(eq(eventAllowlist.userId, userId))
       : Promise.resolve([]),
@@ -26,17 +40,19 @@ router.get('/', optionalAuth, async (req: Request, res: Response): Promise<void>
     );
 
     if (toAutoAdd.length > 0) {
-      await Promise.all(
-        toAutoAdd.map((e) =>
-          db.insert(eventAllowlist).values({
+      // One multi-row insert (one round trip) instead of one per event.
+      await db
+        .insert(eventAllowlist)
+        .values(
+          toAutoAdd.map((e) => ({
             eventId: e.id,
             userId,
             ticketPrice: e.defaultTicketPrice,
             paymentMode: 'razorpay',
             bookingStatus: 'invited',
-          }).onConflictDoNothing()
+          }))
         )
-      );
+        .onConflictDoNothing();
       const refreshed = await db.select().from(eventAllowlist).where(eq(eventAllowlist.userId, userId));
       allowlistRows.splice(0, allowlistRows.length, ...refreshed);
     }
@@ -54,9 +70,14 @@ router.get('/', optionalAuth, async (req: Request, res: Response): Promise<void>
     };
   });
 
-  const upcoming = eventsWithFlags.find((e) => e.isUpcoming) ?? null;
+  // Home hero: the featured event (an explicit admin choice). Fallback for events not yet
+  // migrated to is_featured: the soonest is_upcoming event — never "whichever row comes first".
+  const upcoming =
+    eventsWithFlags.find((e) => e.isFeatured) ??
+    [...eventsWithFlags].filter((e) => e.isUpcoming).sort((a, b) => +new Date(a.eventDate) - +new Date(b.eventDate))[0] ??
+    null;
   const past = eventsWithFlags
-    .filter((e) => !e.isUpcoming)
+    .filter((e) => !e.isUpcoming && e.id !== upcoming?.id)
     .sort((a, b) => new Date(b.eventDate).getTime() - new Date(a.eventDate).getTime());
 
   res.json({ upcoming, past });
@@ -69,30 +90,22 @@ router.get('/', optionalAuth, async (req: Request, res: Response): Promise<void>
 // GET /events/:id — single event detail (fast, 1 DB query)
 router.get('/:id', optionalAuth, async (req: Request, res: Response): Promise<void> => {
   try {
-    const eventId = req.params.id as string;
-    const [event] = await db.select().from(eventsTable).where(eq(eventsTable.id, eventId));
+    const event = await findVisibleEvent(req.params.id as string);
     if (!event) {
       res.status(404).json({ error: 'Event not found' });
       return;
     }
+    const eventId = event.id;
 
     let isAllowed = false;
     let isBooked = false;
     if (req.user) {
-      const [row] = await db.select().from(eventAllowlist).where(
-        eq(eventAllowlist.eventId, eventId)
-      );
-      // Filter to this user
-      const userRow = row?.userId === req.user.user_id ? row : null;
-      if (!userRow) {
-        const rows = await db.select().from(eventAllowlist).where(eq(eventAllowlist.userId, req.user.user_id));
-        const match = rows.find(r => r.eventId === eventId);
-        isAllowed = !!match;
-        isBooked = match?.bookingStatus === 'Booked';
-      } else {
-        isAllowed = true;
-        isBooked = userRow.bookingStatus === 'Booked';
-      }
+      const [userRow] = await db
+        .select()
+        .from(eventAllowlist)
+        .where(and(eq(eventAllowlist.eventId, eventId), eq(eventAllowlist.userId, req.user.user_id)));
+      isAllowed = !!userRow;
+      isBooked = userRow?.bookingStatus === 'Booked';
     }
 
     res.json({ ...event, isAllowed, isBooked });
@@ -105,8 +118,12 @@ router.get('/:id', optionalAuth, async (req: Request, res: Response): Promise<vo
 // GET /events/:id/pricing — public pricing info for an event
 router.get('/:id/pricing', optionalAuth, async (req: Request, res: Response): Promise<void> => {
   try {
-    const eventId = req.params.id as string;
-    const pricing = await getEventPricing(eventId);
+    const event = await findVisibleEvent(req.params.id as string);
+    if (!event) {
+      res.status(404).json({ error: 'Event not found' });
+      return;
+    }
+    const pricing = await getEventPricing(event.id);
 
     // Resolved prices for the current stage (all package × type combos), computed in memory
     const currentPrices = resolveCurrentPrices(pricing);

@@ -100,3 +100,48 @@ export async function sendWaitlistInvite(
     html,
   });
 }
+
+function escapeHtml(s: string): string {
+  return s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]!));
+}
+
+export async function sendStaffOtpEmail(email: string, otp: string): Promise<void> {
+  const { error } = await resend.emails.send({
+    from: process.env.EMAIL_FROM!,
+    to: email,
+    subject: 'Your HMO team login code',
+    text: `Your HMO team login code is ${otp}. Valid for 5 minutes.\n\nIf you did not try to log in, ignore this email.`,
+  });
+  if (error) throw new Error(`Resend: ${error.message}`);
+}
+
+export async function sendStaffInvitation(
+  email: string,
+  opts: { eventTitle: string; role: 'partner' | 'bouncer'; loginUrl: string; inviteExpiresAt: Date }
+): Promise<void> {
+  const roleLabel = opts.role === 'partner' ? 'Partner' : 'Bouncer (door scanner)';
+  const until = opts.inviteExpiresAt.toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' });
+  const html = `<!DOCTYPE html>
+<html>
+<head><meta charset="utf-8" /><meta name="viewport" content="width=device-width,initial-scale=1" /></head>
+<body style="margin:0;padding:0;background:#fff;font-family:sans-serif;color:#000;">
+  <table width="100%" cellpadding="0" cellspacing="0" style="max-width:480px;margin:0 auto;padding:40px 24px;">
+    <tr><td>
+      <p style="font-size:22px;font-weight:700;margin:0 0 16px;">You've been invited to the HMO team</p>
+      <p style="font-size:15px;margin:0 0 4px;">Event: <strong>${escapeHtml(opts.eventTitle)}</strong></p>
+      <p style="font-size:15px;margin:0 0 24px;">Role: <strong>${roleLabel}</strong></p>
+      <p style="font-size:14px;margin:0 0 24px;">Log in with this email address. We'll send you a one-time code to confirm it's you. This invitation expires on ${until}.</p>
+      <a href="${escapeHtml(opts.loginUrl)}" style="display:inline-block;padding:12px 24px;background:#000;border-radius:40px;color:#fff;text-decoration:none;font-size:15px;font-weight:600;">Open HMO team login</a>
+      <p style="font-size:12px;color:#555;margin:32px 0 0;">If you weren't expecting this, you can ignore this email.</p>
+    </td></tr>
+  </table>
+</body>
+</html>`;
+  const { error } = await resend.emails.send({
+    from: process.env.EMAIL_FROM!,
+    to: email,
+    subject: `HMO team invitation — ${opts.eventTitle}`,
+    html,
+  });
+  if (error) throw new Error(`Resend: ${error.message}`);
+}
