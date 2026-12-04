@@ -99,7 +99,13 @@ export async function resolvePrice(params: {
     };
   }
 
-  // 5. Fallback to event default price
+  // 5. No price for this ticket. An event with a price list sells only what is priced
+  //    (an empty cell in the admin editor means "not on sale in this stage"); an event
+  //    without one keeps the old single default price.
+  const [anyPrice] = await db.select({ id: priceMatrix.id }).from(priceMatrix).where(eq(priceMatrix.eventId, eventId)).limit(1);
+  if (anyPrice) throw new Error('This ticket is not on sale right now');
+
+  // Fallback to event default price
   const [event] = await db
     .select({ defaultTicketPrice: events.defaultTicketPrice })
     .from(events)
@@ -163,15 +169,18 @@ export function resolveCurrentPrices(pricing: Awaited<ReturnType<typeof getEvent
   const pkgList = pricing.packages.length > 0 ? pricing.packages : [null];
   const typeList = pricing.types.length > 0 ? pricing.types : [null];
 
+  // With a price list, only priced combinations are on sale (see resolvePrice).
+  const hasPriceList = pricing.priceMatrix.length > 0;
   return pkgList.flatMap((pkg) =>
-    typeList.map((typ) => {
+    typeList.flatMap((typ) => {
       const packageId = pkg?.id ?? null;
       const typeId = typ?.id ?? null;
       const attendeeCount = pkg?.attendeeCount ?? 1;
       const row = pricing.priceMatrix.find(
         (m) => m.stageId === stageId && m.packageId === packageId && m.typeId === typeId
       );
-      return {
+      if (!row && hasPriceList) return [];
+      return [{
         packageId,
         packageName: pkg?.name ?? null,
         /** Shown under the ticket: the package's description, else the type's. */
@@ -181,7 +190,7 @@ export function resolveCurrentPrices(pricing: Awaited<ReturnType<typeof getEvent
         price: row ? row.price : pricing.defaultPrice * attendeeCount,
         unitPrice: row ? Math.round(row.price / attendeeCount) : pricing.defaultPrice,
         attendeeCount,
-      };
+      }];
     })
   );
 }

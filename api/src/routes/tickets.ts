@@ -45,6 +45,20 @@ router.post('/create-order', requireAuth, async (req: Request, res: Response): P
 
   const userId = req.user!.user_id;
 
+  // Sales must be open: the page hides the button, but the API is the real gate.
+  const [saleEvent] = await db
+    .select({ status: events.status, isTicketingClosed: events.isTicketingClosed })
+    .from(events)
+    .where(eq(events.id, event_id));
+  if (!saleEvent || saleEvent.status === 'draft') {
+    res.status(404).json({ error: 'Event not found' });
+    return;
+  }
+  if (saleEvent.isTicketingClosed) {
+    res.status(409).json({ error: 'Ticket sales for this event are closed' });
+    return;
+  }
+
   const [allowlistRow] = await db
     .select()
     .from(eventAllowlist)
@@ -73,8 +87,16 @@ router.post('/create-order', requireAuth, async (req: Request, res: Response): P
   let totalAmount = 0;
 
   for (const item of items) {
-    const resolved = await resolvePrice({ eventId: event_id, packageId: item.package_id, typeId: item.type_id });
-    const qty = Math.max(1, Math.floor(item.quantity ?? 1));
+    let resolved;
+    try {
+      resolved = await resolvePrice({ eventId: event_id, packageId: item.package_id, typeId: item.type_id });
+    } catch (err) {
+      // Unknown ticket, or not on sale in the current stage
+      res.status(400).json({ error: err instanceof Error ? err.message : 'This ticket is not available' });
+      return;
+    }
+    // Same cap as the ticket sheet (10 of one ticket per order)
+    const qty = Math.min(10, Math.max(1, Math.floor(Number(item.quantity) || 1)));
     totalAmount += resolved.price * qty;
     resolvedItems.push({ resolved, quantity: qty, attendees: item.attendees });
   }

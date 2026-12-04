@@ -47,3 +47,9 @@ export function extrasLabel(s: EventFeeSettings): string {
   if (hasGst) return "+ GST";
   return "";
 }
+
+/** "₹1,800" / "₹1,800.50" from paise. */
+export function formatRupees(paise: number): string {
+  const r = paise / 100;
+  return `₹${r.toLocaleString("en-IN", { minimumFractionDigits: Number.isInteger(r) ? 0 : 2, maximumFractionDigits: 2 })}`;
+}

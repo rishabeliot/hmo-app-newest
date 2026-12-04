@@ -1,8 +1,9 @@
 "use client";
 
-import { useRef, useState, useEffect } from "react";
-import { useRouter } from "next/navigation";
+import { Suspense, useRef, useState, useEffect } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
 import { AnimatePresence, motion } from "framer-motion";
+import { homePath, type Me } from "../_components/staff";
 
 type Phase = "email" | "otp";
 
@@ -10,8 +11,23 @@ function isValidEmail(email: string) {
   return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
 }
 
+const REASONS: Record<string, string> = {
+  expired: "Your session has expired. Please log in again.",
+  no_access: "This account no longer has team access.",
+};
+
+/** Staff portal login: email OTP via /api/auth/staff/*. Routes each role to its home. */
 export default function AdminLoginPage() {
+  return (
+    <Suspense fallback={null}>
+      <AdminLogin />
+    </Suspense>
+  );
+}
+
+function AdminLogin() {
   const router = useRouter();
+  const reason = useSearchParams().get("reason");
   const [phase, setPhase] = useState<Phase>("email");
   const [email, setEmail] = useState("");
   const [emailError, setEmailError] = useState("");
@@ -19,8 +35,18 @@ export default function AdminLoginPage() {
   const [countdown, setCountdown] = useState(30);
   const [canResend, setCanResend] = useState(false);
   const [loading, setLoading] = useState(false);
-  const [error, setError] = useState("");
+  const [error, setError] = useState(reason ? REASONS[reason] ?? "" : "");
   const otpRefs = useRef<(HTMLInputElement | null)[]>([]);
+
+  // Already signed in? Go straight to the right place.
+  useEffect(() => {
+    fetch("/api/admin/me")
+      .then((r) => (r.ok ? (r.json() as Promise<Me>) : null))
+      .then((me) => {
+        if (me) router.replace(homePath(me));
+      })
+      .catch(() => undefined);
+  }, [router]);
 
   useEffect(() => {
     if (phase !== "otp") return;
@@ -48,7 +74,7 @@ export default function AdminLoginPage() {
     setLoading(true);
     setError("");
     try {
-      const res = await fetch("/api/auth/send-otp", {
+      const res = await fetch("/api/auth/staff/send-otp", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ email }),
@@ -81,29 +107,27 @@ export default function AdminLoginPage() {
     setLoading(true);
     setError("");
     try {
-      const res = await fetch("/api/auth/verify-otp", {
+      const res = await fetch("/api/auth/staff/verify-otp", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ email, otp: code }),
       });
       const data = await res.json();
       if (!res.ok) {
-        setError(data?.error ?? "Invalid OTP");
+        setError(data?.error ?? "Invalid code");
+        if (res.status === 403) {
+          setPhase("email");
+          setOtp(Array(6).fill(""));
+        }
         return;
       }
 
-      const meRes = await fetch("/api/auth/me");
-      const me = await meRes.json();
-
-      if (!me.isAdmin) {
-        document.cookie = "hmo_jwt=; Max-Age=0; path=/";
-        setError("This account doesn't have admin access.");
-        setPhase("email");
-        setOtp(Array(6).fill(""));
+      const meRes = await fetch("/api/admin/me");
+      if (!meRes.ok) {
+        setError("Could not load your access. Please try again.");
         return;
       }
-
-      router.push("/admin/events");
+      router.push(homePath((await meRes.json()) as Me));
     } catch {
       setError("Network error. Please try again.");
     } finally {
@@ -144,7 +168,7 @@ export default function AdminLoginPage() {
           margin: 0,
         }}
       >
-        Admin
+        Team
       </h1>
 
       <div style={{ position: "absolute", top: "50%", left: "50%", transform: "translate(-50%, -50%)" }}>
@@ -165,7 +189,7 @@ export default function AdminLoginPage() {
                 textAlign: "center",
               }}
             >
-              Enter your admin email
+              Team login — enter your email
             </p>
 
             <input
