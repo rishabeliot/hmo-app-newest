@@ -23,11 +23,14 @@ interface CartItem {
 
 interface CartData {
   eventId: string;
+  /** The event's URL slug (carts saved before slugs have only eventId). */
+  slug?: string;
   items: CartItem[];
 }
 
 interface EventData {
   id: string;
+  slug?: string;
   title: string;
   venue: string | null;
   location: string | null;
@@ -70,7 +73,8 @@ function formatTime(dateStr: string, timeDisplay: string | null) {
 export default function CheckoutPage() {
   const params = useParams();
   const router = useRouter();
-  const eventId = params.id as string;
+  /** What's in the URL: the event's slug ("hmo-365"), or its id on old links. */
+  const routeKey = params.id as string;
 
   const [cart, setCart] = useState<CartData | null>(null);
   const [event, setEvent] = useState<EventData | null>(null);
@@ -83,6 +87,8 @@ export default function CheckoutPage() {
   const [groupNamesOpen, setGroupNamesOpen] = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const { message, visible, showToast } = useToast();
+  /** The event's real id (orders, analytics). Known from the cart, which is read first. */
+  const eventId = cart?.eventId ?? event?.id ?? routeKey;
 
   useEffect(() => {
     // Load cart from sessionStorage
@@ -90,32 +96,36 @@ export default function CheckoutPage() {
       const stored = sessionStorage.getItem("hmo_cart");
       if (stored) {
         const data = JSON.parse(stored) as CartData;
-        if (data.eventId === eventId && data.items?.length > 0) {
+        if ((data.eventId === routeKey || data.slug === routeKey) && data.items?.length > 0) {
           setCart(data);
         } else {
-          router.replace(`/events/${eventId}`);
+          router.replace(`/events/${routeKey}`);
           return;
         }
       } else {
-        router.replace(`/events/${eventId}`);
+        router.replace(`/events/${routeKey}`);
         return;
       }
     } catch {
-      router.replace(`/events/${eventId}`);
+      router.replace(`/events/${routeKey}`);
       return;
     }
 
     // Fetch event data + auth state
     Promise.all([
-      fetch(`/api/events/${eventId}`).then((r) => r.ok ? r.json() : null),
+      fetch(`/api/events/${routeKey}`).then((r) => r.ok ? r.json() : null),
       fetch("/api/auth/me").then((r) => r.ok ? "authenticated" as const : "unauthenticated" as const).catch(() => "unauthenticated" as const),
     ]).then(([eventData, auth]) => {
       setEvent(eventData);
       setAuthState(auth);
-      track("checkout_viewed", { event_id: eventId });
+      track("checkout_viewed", { event_id: eventData?.id ?? routeKey });
+      // Old id links → the readable /events/<slug>/checkout address
+      if (eventData?.slug && routeKey !== eventData.slug) {
+        window.history.replaceState(null, "", `/events/${eventData.slug}/checkout`);
+      }
     });
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [eventId]);
+  }, [routeKey]);
 
   const ticketsTotal = cart?.items.reduce((sum, item) => sum + item.price * item.quantity, 0) ?? 0;
   const totalPersons = cart?.items.reduce((sum, item) => sum + item.attendeeCount * item.quantity, 0) ?? 0;
@@ -128,10 +138,10 @@ export default function CheckoutPage() {
   const { fee: convenienceFee, gst: gstOnFee, total: grandTotal } = computeFees(ticketsTotal, totalPasses, feeSettings);
 
   const fetchEvent = useCallback(async () => {
-    const res = await fetch(`/api/events/${eventId}`);
+    const res = await fetch(`/api/events/${routeKey}`);
     if (!res.ok) return null;
     return res.json();
-  }, [eventId]);
+  }, [routeKey]);
 
   async function handleAuthSuccess(_isNewUser: boolean, _email: string) {
     setShowAuthSheet(false);

@@ -8,6 +8,8 @@ import AuthBottomSheet from "@/app/components/AuthBottomSheet";
 
 interface Event {
   id: string;
+  /** URL slug ("hmo-365"); links use it when present. */
+  slug?: string;
   title: string;
   description: string | null;
   eventDate: string;
@@ -602,7 +604,7 @@ export default function EventsPage() {
                   {/* CTA button */}
                   {upcoming.isBooked ? (
                     <Link
-                      href={`/events/${upcoming.id}`}
+                      href={`/events/${upcoming.slug ?? upcoming.id}`}
                       onClick={() => track("view_event_clicked", { event_id: upcoming.id })}
                       style={{
                         display: "flex",
@@ -624,7 +626,7 @@ export default function EventsPage() {
                     </Link>
                   ) : upcoming.isTicketingClosed ? (
                     <Link
-                      href={`/events/${upcoming.id}`}
+                      href={`/events/${upcoming.slug ?? upcoming.id}`}
                       onClick={() => track("view_sold_out_event_clicked", { event_id: upcoming.id })}
                       style={{
                         display: "flex",
@@ -646,7 +648,7 @@ export default function EventsPage() {
                     </Link>
                   ) : (
                     <Link
-                      href={`/events/${upcoming.id}`}
+                      href={`/events/${upcoming.slug ?? upcoming.id}`}
                       onClick={() => track("get_tickets_clicked", { event_id: upcoming.id })}
                       style={{
                         display: "flex",

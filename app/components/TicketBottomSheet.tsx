@@ -51,6 +51,8 @@ interface PricingData {
 
 interface EventInfo {
   id: string;
+  /** URL slug ("hmo-365"); links use it when present. */
+  slug?: string;
   title: string;
   eventDate: string;
 }
@@ -140,8 +142,8 @@ export default function TicketBottomSheet({ open, onClose, event, pricing, onCou
   function handleCheckout() {
     if (cart.length === 0) return;
     track("checkout_started", { event_id: event.id, items: cart.length, total: totalPrice / 100 });
-    sessionStorage.setItem("hmo_cart", JSON.stringify({ eventId: event.id, items: cart }));
-    router.push(`/events/${event.id}/checkout`);
+    sessionStorage.setItem("hmo_cart", JSON.stringify({ eventId: event.id, slug: event.slug, items: cart }));
+    router.push(`/events/${event.slug ?? event.id}/checkout`);
   }
 
   const eventDateStr = new Date(event.eventDate).toLocaleDateString("en-IN", { day: "numeric", month: "short" });

@@ -12,6 +12,7 @@ import { extrasLabel, type EventFeeSettings } from "@/lib/fees";
 
 interface Event {
   id: string;
+  slug?: string;
   title: string;
   description: string | null;
   eventDate: string;
@@ -177,6 +178,10 @@ export default function EventDetailPage() {
       fetch(`/api/events/${id}/pricing`).then((r) => r.ok ? r.json() : null).catch(() => null),
     ]).then(([eventData, pricingData]) => {
       setEvent(eventData);
+      // Old id links → the readable /events/<slug> address (no reload)
+      if (eventData?.slug && id !== eventData.slug) {
+        window.history.replaceState(null, "", `/events/${eventData.slug}`);
+      }
       setPricing(pricingData);
       setLoading(false);
     });

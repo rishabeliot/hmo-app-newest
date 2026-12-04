@@ -20,6 +20,7 @@ interface Booking {
   entryStatus: string;
   createdAt: string;
   event: {
+    slug?: string;
     title: string;
     eventDate: string;
     venue: string | null;
@@ -385,7 +386,7 @@ export default function ProfileSidebar({ open, onClose, onLoginClick, refreshKey
                               </Link>
                             ) : (
                               <Link
-                                href={`/events/${booking.eventId}`}
+                                href={`/events/${booking.event.slug ?? booking.eventId}`}
                                 onClick={onClose}
                                 style={{
                                   padding: "6px 12px",

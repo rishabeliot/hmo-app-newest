@@ -294,6 +294,7 @@ router.get('/', requireAuth, async (req: Request, res: Response): Promise<void> 
         entryStatus: tickets.entryStatus,
         createdAt: tickets.createdAt,
         event: {
+          slug: events.slug,
           title: events.title,
           eventDate: events.eventDate,
           venue: events.venue,
