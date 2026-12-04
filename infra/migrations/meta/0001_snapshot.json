@@ -656,14 +656,14 @@
           "typeSchema": "public",
           "primaryKey": false,
           "notNull": true,
-          "default": "'percent'"
+          "default": "'none'"
         },
         "fee_value": {
           "name": "fee_value",
           "type": "integer",
           "primaryKey": false,
           "notNull": true,
-          "default": 500
+          "default": 0
         },
         "fee_applies": {
           "name": "fee_applies",
@@ -678,7 +678,7 @@
           "type": "integer",
           "primaryKey": false,
           "notNull": true,
-          "default": 1800
+          "default": 0
         },
         "gst_applies_to": {
           "name": "gst_applies_to",

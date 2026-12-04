@@ -53,8 +53,8 @@ declare global {
   }
 }
 
-/** Used only if the API has not returned fee settings yet (database without migration 0001). */
-const LEGACY_FEES: EventFeeSettings = { feeType: "percent", feeValue: 500, feeApplies: "per_order", gstRateBp: 1800, gstAppliesTo: "fee" };
+/** Used only if the API has not returned fee settings (database without migration 0001): no fees. */
+const LEGACY_FEES: EventFeeSettings = { feeType: "none", feeValue: 0, feeApplies: "per_order", gstRateBp: 0, gstAppliesTo: "fee" };
 
 function formatDate(dateStr: string) {
   const d = new Date(dateStr);

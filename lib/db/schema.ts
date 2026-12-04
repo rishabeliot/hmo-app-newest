@@ -108,12 +108,12 @@ export const events = pgTable("events", {
   fewLeftThreshold: integer("few_left_threshold"),
   /**
    * Fees. fee_value is paise for 'flat', basis points for 'percent'. GST in basis points.
-   * Defaults reproduce the checkout's previous hardcoded 5% fee + 18% GST on the fee.
+   * Default: no booking fee and no GST (decided 2026-12-05); admin can turn them on per event.
    */
-  feeType: feeTypeEnum("fee_type").default("percent").notNull(),
-  feeValue: integer("fee_value").default(500).notNull(),
+  feeType: feeTypeEnum("fee_type").default("none").notNull(),
+  feeValue: integer("fee_value").default(0).notNull(),
   feeApplies: feeAppliesEnum("fee_applies").default("per_order").notNull(),
-  gstRateBp: integer("gst_rate_bp").default(1800).notNull(),
+  gstRateBp: integer("gst_rate_bp").default(0).notNull(),
   gstAppliesTo: gstBaseEnum("gst_applies_to").default("fee").notNull(),
   priceDisplay: priceDisplayEnum("price_display").default("separate").notNull(),
   createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),

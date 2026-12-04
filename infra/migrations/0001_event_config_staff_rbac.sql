@@ -87,10 +87,10 @@ ALTER TABLE "events" ADD COLUMN "terms" text;--> statement-breakpoint
 ALTER TABLE "events" ADD COLUMN "sales_open_at" timestamp with time zone;--> statement-breakpoint
 ALTER TABLE "events" ADD COLUMN "sales_close_at" timestamp with time zone;--> statement-breakpoint
 ALTER TABLE "events" ADD COLUMN "few_left_threshold" integer;--> statement-breakpoint
-ALTER TABLE "events" ADD COLUMN "fee_type" "fee_type" DEFAULT 'percent' NOT NULL;--> statement-breakpoint
-ALTER TABLE "events" ADD COLUMN "fee_value" integer DEFAULT 500 NOT NULL;--> statement-breakpoint
+ALTER TABLE "events" ADD COLUMN "fee_type" "fee_type" DEFAULT 'none' NOT NULL;--> statement-breakpoint
+ALTER TABLE "events" ADD COLUMN "fee_value" integer DEFAULT 0 NOT NULL;--> statement-breakpoint
 ALTER TABLE "events" ADD COLUMN "fee_applies" "fee_applies" DEFAULT 'per_order' NOT NULL;--> statement-breakpoint
-ALTER TABLE "events" ADD COLUMN "gst_rate_bp" integer DEFAULT 1800 NOT NULL;--> statement-breakpoint
+ALTER TABLE "events" ADD COLUMN "gst_rate_bp" integer DEFAULT 0 NOT NULL;--> statement-breakpoint
 ALTER TABLE "events" ADD COLUMN "gst_applies_to" "gst_base" DEFAULT 'fee' NOT NULL;--> statement-breakpoint
 ALTER TABLE "events" ADD COLUMN "price_display" "price_display" DEFAULT 'separate' NOT NULL;--> statement-breakpoint
 ALTER TABLE "users" ADD COLUMN "platform_role" "platform_role" DEFAULT 'user' NOT NULL;--> statement-breakpoint
