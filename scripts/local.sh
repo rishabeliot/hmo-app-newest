@@ -81,6 +81,9 @@ fi
 if [ "$(envval EMAIL_FROM)" = "onboarding@resend.dev" ]; then
   yellow "  ! EMAIL_FROM is onboarding@resend.dev — OTPs only reach the Resend account owner"
 fi
+if [ -z "$(envval CLOUDINARY_CLOUD_NAME)" ] || [ -z "$(envval CLOUDINARY_API_KEY)" ] || [ -z "$(envval CLOUDINARY_API_SECRET)" ]; then
+  yellow "  ! CLOUDINARY_* not set — admin image uploads (posters) won't work"
+fi
 [ "$problems" -eq 0 ] && green "✓ required variables set" || fail "fix .env and run again"
 
 # ── 5. Which database? ───────────────────────────────────────────────────────

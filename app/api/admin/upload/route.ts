@@ -30,6 +30,11 @@ export async function POST(req: NextRequest) {
   const token = req.cookies.get(STAFF_COOKIE)?.value;
   if (!token) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
+  const missing = ["CLOUDINARY_CLOUD_NAME", "CLOUDINARY_API_KEY", "CLOUDINARY_API_SECRET"].filter((k) => !process.env[k]);
+  if (missing.length) {
+    return NextResponse.json({ error: `Image uploads aren't set up on this server (missing ${missing.join(", ")})` }, { status: 503 });
+  }
+
   const authz = await fetch(`${apiUrl()}/admin/authz?permission=events.update`, {
     headers: { Authorization: `Bearer ${token}` },
     cache: "no-store",
