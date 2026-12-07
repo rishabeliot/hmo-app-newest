@@ -42,6 +42,7 @@ const MESSAGES = {
   not_confirmed: 'This ticket has not been paid for / confirmed',
   fully_admitted: 'Everyone on this ticket has already been admitted',
   exceeds_remaining: 'That is more people than remain on this ticket',
+  ambiguous_ref: 'More than one booking matches that reference — enter the full ticket ID',
 } as const;
 
 function fail(status: number, code: keyof typeof MESSAGES, extra: Record<string, unknown> = {}): never {
@@ -77,6 +78,27 @@ async function describe(primary: TicketRow) {
   return { attendee_name: primary.attendeeName ?? row?.name ?? 'Guest', pass_name: passName };
 }
 
+/**
+ * Manual entry: the full ticket id, or the booking reference shown on the customer's ticket
+ * ("HMO-37BF3C29" = the first 8 characters of a ticket id), matched within this event only.
+ * Returns a ticket id, null if nothing matches, or 'ambiguous' if two bookings share it.
+ */
+async function resolveManualEntry(input: string, eventId: string): Promise<string | null | 'ambiguous'> {
+  const raw: string = input.trim();
+  if (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(raw)) return raw.toLowerCase();
+  const ref = raw.replace(/^hmo[-\s]*/i, '').replace(/[\s-]/g, '').toLowerCase();
+  if (!/^[0-9a-f]{8}$/.test(ref)) return null;
+  // References are unique across bookings (index tickets_booking_ref_uq on primary tickets).
+  const rows = await db
+    .select({ id: tickets.id })
+    .from(tickets)
+    .where(and(eq(tickets.eventId, eventId), eq(tickets.isPackagePurchaser, true), sql`upper(left(${tickets.id}::text, 8)) = ${ref.toUpperCase()}`))
+    .limit(2);
+  if (rows.length === 0) return null;
+  if (rows.length > 1) return 'ambiguous'; // impossible while the unique index exists
+  return rows[0].id;
+}
+
 // POST /admin/events/:id/scan/lookup — validate a scan before choosing how many to admit
 router.post(
   '/events/:id/scan/lookup',
@@ -92,8 +114,10 @@ router.post(
       if (!v.ok) fail(v.code === 'qr_expired' ? 410 : 400, v.code);
       ticketId = v.ticketId;
       method = 'qr';
-    } else if (typeof ticket_id === 'string') {
-      ticketId = ticket_id.trim();
+    } else if (typeof ticket_id === 'string' && ticket_id.length < 100) {
+      const resolved = await resolveManualEntry(ticket_id, eventId);
+      if (resolved === 'ambiguous') fail(409, 'ambiguous_ref');
+      ticketId = resolved ?? '';
       method = 'manual';
     } else {
       badRequest('qr_token or ticket_id is required');

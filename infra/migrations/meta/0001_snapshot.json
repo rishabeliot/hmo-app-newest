@@ -1749,6 +1749,22 @@
           "method": "btree",
           "with": {}
         },
+        "tickets_booking_ref_uq": {
+          "name": "tickets_booking_ref_uq",
+          "columns": [
+            {
+              "expression": "upper(left(\"id\"::text, 8))",
+              "asc": true,
+              "isExpression": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "\"tickets\".\"is_package_purchaser\"",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
         "tickets_package_purchase_idx": {
           "name": "tickets_package_purchase_idx",
           "columns": [

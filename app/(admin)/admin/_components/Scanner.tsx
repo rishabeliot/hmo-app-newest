@@ -285,16 +285,17 @@ export function Scanner({ eventId, showAttendeeList }: { eventId: string; showAt
       <div id="qr-scanner-region" style={{ width: "100%", borderRadius: "12px", overflow: "hidden" }} />
 
       <div style={{ marginTop: "24px" }}>
-        <p style={{ ...muted, fontSize: "12px", marginBottom: "8px" }}>Enter ticket ID manually</p>
+        <p style={{ ...muted, fontSize: "12px", marginBottom: "8px" }}>QR won&apos;t scan? Enter the booking reference from their ticket</p>
         <div style={{ display: "flex", gap: "8px" }}>
           <input
             type="text"
             value={manualId}
             onChange={(e) => setManualId(e.target.value)}
             onKeyDown={(e) => e.key === "Enter" && submitManual()}
-            placeholder="Ticket ID (UUID)"
-            autoCapitalize="none"
+            placeholder="e.g. HMO-37BF3C29"
+            autoCapitalize="characters"
             autoCorrect="off"
+            spellCheck={false}
             style={{ ...input, flex: 1, width: "auto" }}
           />
           <button onClick={submitManual} style={{ ...ghostButton, flexShrink: 0 }}>

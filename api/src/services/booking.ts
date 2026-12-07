@@ -135,6 +135,29 @@ export async function confirmStandaloneTicket(ticketId: string, razorpayPaymentI
 }
 
 
+// ─── Booking references ──────────────────────────────────────────────────────
+
+/** "HMO-37BF3C29": the first 8 characters of the booking's primary ticket id, upper-cased. */
+export const bookingRef = (primaryTicketId: string) => `HMO-${primaryTicketId.slice(0, 8).toUpperCase()}`;
+
+/**
+ * A new id for a booking's primary ticket whose reference no other booking uses.
+ * The unique index tickets_booking_ref_uq guarantees it in the database; checking first
+ * means a real purchase is never rejected by that index.
+ */
+export async function newPrimaryTicketId(exec: Pick<typeof db, 'select'>): Promise<string> {
+  for (let i = 0; i < 20; i++) {
+    const id = crypto.randomUUID();
+    const [taken] = await exec
+      .select({ id: tickets.id })
+      .from(tickets)
+      .where(and(eq(tickets.isPackagePurchaser, true), sql`upper(left(${tickets.id}::text, 8)) = ${id.slice(0, 8).toUpperCase()}`))
+      .limit(1);
+    if (!taken) return id;
+  }
+  throw new Error('Could not allocate a unique booking reference');
+}
+
 // ─── Creating bookings ───────────────────────────────────────────────────────
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
@@ -170,8 +193,10 @@ export async function insertBookingRows(
       const isPackage = resolved.attendeeCount > 1;
       const packagePurchaseId = isPackage ? crypto.randomUUID() : null;
 
-      // The purchaser's row (only the first row of the whole booking is the primary purchaser)
+      // The purchaser's row (only the first row of the whole booking is the primary purchaser;
+      // its id gives the booking reference, so it must not clash with another booking's)
       await tx.insert(tickets).values({
+        ...(isFirstItem ? { id: await newPrimaryTicketId(tx) } : {}),
         eventId,
         userId,
         bookingStatus: 'pending',

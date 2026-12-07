@@ -8,6 +8,8 @@ import AuthBottomSheet from "@/app/components/AuthBottomSheet";
 
 interface TicketData {
   id: string;
+  /** "HMO-XXXXXXXX", unique per booking. */
+  bookingRef?: string;
   eventId: string;
   userId: string;
   bookingStatus: string;
@@ -80,7 +82,8 @@ export default function TicketConfirmationPage() {
   }, [id]);
 
   const event = ticket?.event;
-  const shortId = id.substring(0, 8).toUpperCase();
+  // The booking's reference (same on every ticket of a group); falls back to this ticket's id.
+  const shortId = (ticket?.bookingRef?.replace(/^HMO-/, "") ?? id.substring(0, 8)).toUpperCase();
 
   const totalAdmits = packageData
     ? packageData.tickets.length

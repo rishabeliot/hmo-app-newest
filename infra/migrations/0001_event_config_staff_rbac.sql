@@ -205,6 +205,8 @@ CREATE INDEX "ticket_admissions_event_id_idx" ON "ticket_admissions" USING btree
 CREATE UNIQUE INDEX "events_slug_uq" ON "events" USING btree ("slug");--> statement-breakpoint
 CREATE UNIQUE INDEX "events_one_featured_uq" ON "events" USING btree ("is_featured") WHERE "events"."is_featured";--> statement-breakpoint
 CREATE INDEX "tickets_event_id_idx" ON "tickets" USING btree ("event_id");--> statement-breakpoint
+-- Booking references (HMO-XXXXXXXX = first 8 chars of the primary ticket id) are unique.
+CREATE UNIQUE INDEX "tickets_booking_ref_uq" ON "tickets" USING btree (upper(left("id"::text, 8))) WHERE "tickets"."is_package_purchaser";--> statement-breakpoint
 ALTER TABLE "events" ADD CONSTRAINT "events_fee_value_nonneg" CHECK ("events"."fee_value" >= 0);--> statement-breakpoint
 ALTER TABLE "events" ADD CONSTRAINT "events_gst_rate_range" CHECK ("events"."gst_rate_bp" >= 0 AND "events"."gst_rate_bp" <= 10000);--> statement-breakpoint
 ALTER TABLE "events" ADD CONSTRAINT "events_capacity_nonneg" CHECK ("events"."capacity" IS NULL OR "events"."capacity" >= 0);--> statement-breakpoint

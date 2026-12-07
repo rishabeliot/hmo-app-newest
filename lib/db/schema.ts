@@ -218,6 +218,9 @@ export const tickets = pgTable("tickets", {
 }, (table) => [
   // Partial index, matching production (created by hand with WHERE ... IS NOT NULL)
   index("tickets_event_id_idx").on(table.eventId),
+  // Booking reference "HMO-XXXXXXXX" = first 8 characters of the booking's primary ticket id.
+  // Unique across all bookings, so a reference always identifies exactly one booking.
+  uniqueIndex("tickets_booking_ref_uq").on(sql`upper(left(${table.id}::text, 8))`).where(sql`${table.isPackagePurchaser}`),
   index("tickets_package_purchase_idx").on(table.packagePurchaseId).where(sql`${table.packagePurchaseId} IS NOT NULL`),
 ]);
 

@@ -8,7 +8,7 @@ import { and, eq } from 'drizzle-orm';
 import { requireAuth } from '../middleware/auth';
 import { resolvePrice } from '../services/pricing';
 import { signQrToken } from '../services/qrToken';
-import { bookingQrToken, confirmPaidOrder, insertBookingRows, sendBookingConfirmation } from '../services/booking';
+import { bookingQrToken, bookingRef, bookingTickets, confirmPaidOrder, insertBookingRows, newPrimaryTicketId, primaryOf, sendBookingConfirmation } from '../services/booking';
 import { computeFees, type EventFeeSettings } from '../../../lib/fees';
 
 const router = Router();
@@ -260,7 +260,7 @@ router.post('/dev-confirm', requireAuth, async (req: Request, res: Response): Pr
   } else {
     const [inserted] = await db
       .insert(tickets)
-      .values({ eventId: event_id, userId, bookingStatus: 'pending' })
+      .values({ id: await newPrimaryTicketId(db), eventId: event_id, userId, bookingStatus: 'pending' })
       .returning({ id: tickets.id });
     ticketId = inserted.id;
   }
@@ -338,12 +338,14 @@ router.get('/:id', requireAuth, async (req: Request, res: Response): Promise<voi
     return;
   }
 
-  const [event] = await db
-    .select()
-    .from(events)
-    .where(eq(events.id, ticket.eventId));
+  const [[event], rows] = await Promise.all([
+    db.select().from(events).where(eq(events.id, ticket.eventId)),
+    bookingTickets(ticket),
+  ]);
+  // Every ticket of a group shows the booking's reference (from its primary ticket).
+  const primary = primaryOf(rows) ?? ticket;
 
-  res.status(200).json({ ...ticket, event });
+  res.status(200).json({ ...ticket, bookingRef: bookingRef(primary.id), event });
 });
 
 // Scanning and admission moved to the staff scanner: /admin/events/:eventId/scan and

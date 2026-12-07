@@ -145,6 +145,9 @@ export function BookingsTab(props: { eventId: string; canExport: boolean; canMan
                     <td style={{ ...td, color: "#fff" }}>
                       {b.name}
                       {full && <div style={{ color: "rgba(255,255,255,0.45)", fontSize: "11px" }}>{b.email}{b.phone ? ` · ${b.phone}` : ""}</div>}
+                      {full && b.ticketId && (
+                        <div style={{ color: "rgba(255,255,255,0.45)", fontSize: "11px", fontFamily: "monospace" }}>Ref HMO-{b.ticketId.slice(0, 8).toUpperCase()}</div>
+                      )}
                       {full && b.createdAt && <div style={{ color: "rgba(255,255,255,0.35)", fontSize: "11px" }}>{formatDateTime(b.createdAt)}</div>}
                     </td>
                     <td style={td}>
