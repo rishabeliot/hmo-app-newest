@@ -1,7 +1,7 @@
 "use client";
 
 /** Small form kit for the event configuration tabs (inline styles, mobile-first, 44px targets). */
-import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { errorText, ghostButton, muted, primaryButton } from "./ui";
 
 export const fieldInput: CSSProperties = {
@@ -199,4 +199,77 @@ export function useEventDraft<T extends Record<string, unknown>>(initial: T) {
   const set = <K extends keyof T>(k: K, v: T[K]) => setDraft((d) => ({ ...d, [k]: v }));
   const changed = Object.keys(draft).filter((k) => JSON.stringify(draft[k]) !== JSON.stringify(base.current[k]));
   return { draft, set, changed, dirty: changed.length > 0, reset: () => setDraft(base.current) };
+}
+
+// ─── "Type or pick" fields ───────────────────────────────────────────────────
+
+export type Suggestions = {
+  artists: string[];
+  venues: string[];
+  locations: string[];
+  cities: string[];
+  ageLimits: string[];
+  faqQuestions: string[];
+  stageNames: string[];
+  ticketNames: string[];
+  optionNames: string[];
+};
+
+let suggestionsPromise: Promise<Suggestions | null> | null = null;
+
+/** Suggestions for SuggestInput (defaults + values used on other events), loaded once per page. */
+export function useSuggestions(): Suggestions | null {
+  const [s, setS] = useState<Suggestions | null>(null);
+  useEffect(() => {
+    if (!suggestionsPromise) {
+      suggestionsPromise = fetch("/api/admin/suggestions", { cache: "no-store" })
+        .then((r) => (r.ok ? (r.json() as Promise<Suggestions>) : null))
+        .catch(() => null);
+    }
+    let alive = true;
+    suggestionsPromise.then((v) => alive && setS(v));
+    return () => {
+      alive = false;
+    };
+  }, []);
+  return s;
+}
+
+/** Text input with a dropdown of suggestions (A–Z); anything can still be typed. */
+export function SuggestInput({
+  value,
+  onChange,
+  options,
+  placeholder,
+  style,
+  ariaLabel,
+}: {
+  value: string;
+  onChange: (v: string) => void;
+  options: string[] | undefined;
+  placeholder?: string;
+  style?: CSSProperties;
+  ariaLabel?: string;
+}) {
+  const id = useId();
+  return (
+    <>
+      <input
+        list={options?.length ? id : undefined}
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        placeholder={placeholder}
+        aria-label={ariaLabel}
+        autoComplete="off"
+        style={{ ...fieldInput, ...style }}
+      />
+      {options?.length ? (
+        <datalist id={id}>
+          {options.map((o) => (
+            <option key={o} value={o} />
+          ))}
+        </datalist>
+      ) : null}
+    </>
+  );
 }

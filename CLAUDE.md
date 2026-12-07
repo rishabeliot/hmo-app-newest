@@ -126,6 +126,9 @@ tabs: Overview · Details (Published switch with confirmation, featured, doors /
 Venue · Page content (lineup, FAQs, terms, age limit) · Tickets (stages, tickets, options,
 price grid, open/close sales) · Fees · Posters (portrait 1080×1351, landscape 3120×1200) ·
 Bookings (manual bookings, QR, force-confirm with reason) · Scanner · Role Access.
+Repeated fields (artists, FAQ questions, age limit, venue, area, city, stage / ticket / option
+names) are "type or pick": suggestions = defaults in `api/src/routes/adminSuggestions.ts` plus
+values already used on other events, A–Z.
 Top level: Role Access, **Past sets** (standalone list for the home page, filled from a pasted
 YouTube link), **Notify list** (one general list), Audit log.
 

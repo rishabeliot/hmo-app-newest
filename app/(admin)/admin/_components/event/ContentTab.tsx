@@ -1,7 +1,7 @@
 "use client";
 
 import type { ReactNode } from "react";
-import { Col, Field, fieldInput, Row, SaveBar, Section, useEventDraft } from "../form";
+import { Col, Field, fieldInput, Row, SaveBar, Section, SuggestInput, useEventDraft, useSuggestions } from "../form";
 import { ghostButton, muted } from "../ui";
 import { useSave } from "./save";
 import type { FaqItem, LineupItem, TabProps } from "./types";
@@ -62,6 +62,7 @@ export function ContentTab({ event, onSaved, notify }: TabProps) {
     terms: event.terms ?? "",
   });
   const { save, saving, error, setError } = useSave(event.id, onSaved, notify);
+  const sug = useSuggestions();
 
   function onSave() {
     const patch: Record<string, unknown> = {};
@@ -90,7 +91,7 @@ export function ContentTab({ event, onSaved, notify }: TabProps) {
             <Row>
               <Col>
                 <Field label="Name *">
-                  <input value={a.name} onChange={(e) => update({ name: e.target.value })} style={fieldInput} />
+                  <SuggestInput value={a.name} onChange={(v) => update({ name: v })} options={sug?.artists} placeholder="Pick or type an artist" />
                 </Field>
               </Col>
               <Col min={120}>
@@ -107,7 +108,7 @@ export function ContentTab({ event, onSaved, notify }: TabProps) {
         <Row>
           <Col>
             <Field label="Age limit">
-              <input value={draft.ageLimit} onChange={(e) => set("ageLimit", e.target.value)} style={fieldInput} placeholder="e.g. 18+" />
+              <SuggestInput value={draft.ageLimit} onChange={(v) => set("ageLimit", v)} options={sug?.ageLimits} placeholder="e.g. 21+" />
             </Field>
           </Col>
         </Row>
@@ -123,7 +124,7 @@ export function ContentTab({ event, onSaved, notify }: TabProps) {
           render={(f, update) => (
             <>
               <Field label="Question">
-                <input value={f.question} onChange={(e) => update({ question: e.target.value })} style={fieldInput} />
+                <SuggestInput value={f.question} onChange={(v) => update({ question: v })} options={sug?.faqQuestions} placeholder="Pick a past question or type a new one" />
               </Field>
               <Field label="Answer">
                 <textarea value={f.answer} onChange={(e) => update({ answer: e.target.value })} rows={2} style={{ ...fieldInput, resize: "vertical" }} />

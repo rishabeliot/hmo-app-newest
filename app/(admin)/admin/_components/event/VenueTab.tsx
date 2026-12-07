@@ -1,6 +1,6 @@
 "use client";
 
-import { Col, Field, fieldInput, Row, SaveBar, Section, useEventDraft } from "../form";
+import { Col, Field, fieldInput, Row, SaveBar, Section, SuggestInput, useEventDraft, useSuggestions } from "../form";
 import { useSave } from "./save";
 import type { TabProps } from "./types";
 
@@ -13,23 +13,24 @@ export function VenueTab({ event, onSaved, notify }: TabProps) {
     mapsUrl: event.mapsUrl ?? "",
   });
   const { save, saving, error, setError } = useSave(event.id, onSaved, notify);
+  const sug = useSuggestions();
   const onSave = () => save(Object.fromEntries(changed.map((k) => [k, draft[k as keyof typeof draft] || null])));
 
   return (
     <div>
       <Section title="Venue" hint="Every field is optional. Empty fields are hidden from customers.">
         <Field label="Venue name">
-          <input value={draft.venue} onChange={(e) => set("venue", e.target.value)} style={fieldInput} placeholder="e.g. Concept01" />
+          <SuggestInput value={draft.venue} onChange={(v) => set("venue", v)} options={sug?.venues} placeholder="e.g. Concept01" />
         </Field>
         <Row>
           <Col>
             <Field label="Area / location">
-              <input value={draft.location} onChange={(e) => set("location", e.target.value)} style={fieldInput} placeholder="e.g. Koramangala, Bengaluru" />
+              <SuggestInput value={draft.location} onChange={(v) => set("location", v)} options={sug?.locations} placeholder="e.g. Koramangala, Bengaluru" />
             </Field>
           </Col>
           <Col>
             <Field label="City">
-              <input value={draft.city} onChange={(e) => set("city", e.target.value)} style={fieldInput} placeholder="e.g. Bengaluru" />
+              <SuggestInput value={draft.city} onChange={(v) => set("city", v)} options={sug?.cities} placeholder="e.g. Bengaluru" />
             </Field>
           </Col>
         </Row>

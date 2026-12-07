@@ -15,6 +15,7 @@ import waitlistRouter from './routes/waitlist';
 import notifyRouter from './routes/notify';
 import setsRouter from './routes/sets';
 import adminSetsRouter from './routes/adminSets';
+import adminSuggestionsRouter from './routes/adminSuggestions';
 import { requireStaff } from './middleware/auth';
 import { errorHandler } from './lib/http';
 
@@ -44,7 +45,8 @@ export function createApp() {
     adminStaffRouter,
     adminTicketingRouter,
     adminBookingsRouter,
-    adminSetsRouter
+    adminSetsRouter,
+    adminSuggestionsRouter
   );
   app.use('/waitlist', waitlistRouter);
   app.use('/notify', notifyRouter);

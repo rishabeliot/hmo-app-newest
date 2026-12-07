@@ -15,7 +15,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { formatRupees } from "@/lib/fees";
 import { adminFetch, errorMessage } from "../api";
-import { Col, Field, fieldInput, fromLocal, Row, SaveBar, Section, toLocalDateTime, ToggleRow } from "../form";
+import { Col, Field, fieldInput, fromLocal, Row, SaveBar, Section, SuggestInput, toLocalDateTime, ToggleRow, useSuggestions } from "../form";
 import { ConfirmDialog } from "../ConfirmDialog";
 import { errorText, ghostButton, muted } from "../ui";
 import { useSave } from "./save";
@@ -64,6 +64,7 @@ export function TicketsTab({ event, onSaved, notify }: TabProps) {
   const [error, setError] = useState("");
   const [closing, setClosing] = useState<null | boolean>(null);
   const { save: saveEvent, saving: savingEvent } = useSave(event.id, onSaved, notify);
+  const sug = useSuggestions();
 
   const apply = useCallback((d: Setup) => {
     setSetup(d);
@@ -154,7 +155,7 @@ export function TicketsTab({ event, onSaved, notify }: TabProps) {
               <Row>
                 <Col>
                   <Field label="Name *">
-                    <input value={s.name} onChange={(e) => upd({ name: e.target.value })} style={fieldInput} placeholder="e.g. Early bird" />
+                    <SuggestInput value={s.name} onChange={(v) => upd({ name: v })} options={sug?.stageNames} placeholder="e.g. Early bird" />
                   </Field>
                 </Col>
                 <Col>
@@ -191,7 +192,7 @@ export function TicketsTab({ event, onSaved, notify }: TabProps) {
               <Row>
                 <Col min={200}>
                   <Field label="Name *">
-                    <input value={t.name} onChange={(e) => upd({ name: e.target.value })} style={fieldInput} placeholder="e.g. General admission" />
+                    <SuggestInput value={t.name} onChange={(v) => upd({ name: v })} options={sug?.ticketNames} placeholder="e.g. General admission" />
                   </Field>
                 </Col>
                 <Col min={110}>
@@ -228,7 +229,7 @@ export function TicketsTab({ event, onSaved, notify }: TabProps) {
             <Row key={o.ref}>
               <Col>
                 <Field label={i === 0 ? "Option" : ""}>
-                  <input value={o.name} onChange={(e) => upd({ name: e.target.value })} style={fieldInput} placeholder="e.g. Unlimited" />
+                  <SuggestInput value={o.name} onChange={(v) => upd({ name: v })} options={sug?.optionNames} placeholder="e.g. Unlimited" />
                 </Field>
               </Col>
               <Col min={240}>
