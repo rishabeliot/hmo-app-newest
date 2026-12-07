@@ -48,6 +48,20 @@ function deviceId(): string {
   return id;
 }
 
+/** Turns a getUserMedia / html5-qrcode start error into a specific, actionable message. */
+function cameraErrorMessage(err: unknown): string {
+  const text = String((err as { name?: string; message?: string })?.name ?? "") + " " + String((err as { message?: string })?.message ?? err ?? "");
+  const tail = " Or enter the ticket ID below.";
+  if (typeof window !== "undefined" && !window.isSecureContext) {
+    return `Camera needs a secure address. Open this page on https:// or http://localhost (not a network IP like ${window.location.host}).${tail}`;
+  }
+  if (/NotAllowed|Permission|denied/i.test(text)) return `Camera access is blocked. Allow the camera for this site in the browser's address bar, then reload.${tail}`;
+  if (/NotFound|Requested device not found|no camera/i.test(text)) return `No camera found on this device.${tail}`;
+  if (/NotReadable|Could not start|in use|TrackStart/i.test(text)) return `The camera is busy — close other tabs or apps using it (another scanner tab, Zoom, FaceTime), then reload.${tail}`;
+  if (/Overconstrained/i.test(text)) return `This camera doesn't support scanning settings. Try another browser or device.${tail}`;
+  return `Camera unavailable (${text.trim().slice(0, 80) || "unknown error"}). Reload to try again.${tail}`;
+}
+
 export function Scanner({ eventId, showAttendeeList }: { eventId: string; showAttendeeList: boolean }) {
   const [lookup, setLookup] = useState<Lookup | null>(null);
   const [selected, setSelected] = useState<number | null>(null);
@@ -159,12 +173,8 @@ export function Scanner({ eventId, showAttendeeList }: { eventId: string; showAt
           // Unmounted while the camera was starting: shut it down now.
           if (cancelled) return instance.stop().then(() => instance.clear()).catch(() => {});
         })
-        .catch(() => {
-          if (!cancelled) {
-            setCameraError(
-              "Camera unavailable. Allow camera access in the browser (HTTPS is required outside localhost), then reload — or enter the ticket ID below."
-            );
-          }
+        .catch((err: unknown) => {
+          if (!cancelled) setCameraError(cameraErrorMessage(err));
         });
     });
 
