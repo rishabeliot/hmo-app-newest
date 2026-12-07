@@ -123,39 +123,62 @@ export function Scanner({ eventId, showAttendeeList }: { eventId: string; showAt
     [eventId, showError]
   );
 
-  // Camera
+  // Latest lookup handler, so the camera doesn't restart when it changes identity.
+  const doLookupRef = useRef(doLookup);
+  useEffect(() => {
+    doLookupRef.current = doLookup;
+  }, [doLookup]);
+
+  // Camera. Exactly one html5-qrcode instance per mount: each run has its own `cancelled`
+  // flag (React dev mounts → unmounts → remounts), a start that finishes after cleanup is
+  // stopped at once, and cleanup always stops and clears the video element.
   useEffect(() => {
     mountedRef.current = true;
-    let scanner: { stop: () => Promise<void>; isScanning?: boolean } | null = null;
+    let cancelled = false;
+    let qr: { start: (...a: never[]) => Promise<unknown>; stop: () => Promise<void>; clear: () => void } | null = null;
+    let started: Promise<unknown> | null = null;
+
     import("html5-qrcode").then(({ Html5Qrcode }) => {
-      if (!mountedRef.current) return;
-      const qr = new Html5Qrcode("qr-scanner-region");
-      scanner = qr;
-      qr.start(
-        { facingMode: "environment" },
-        { fps: 10, qrbox: 250 },
-        (text: string) => {
-          if (lockedRef.current) return;
-          const now = Date.now();
-          if (text === lastScanRef.current.text && now - lastScanRef.current.at < 4000) return;
-          lastScanRef.current = { text, at: now };
-          doLookup({ qr_token: text });
-        },
-        undefined
-      ).catch(() => {
-        if (mountedRef.current) {
-          setCameraError(
-            "Camera unavailable. Allow camera access in the browser (HTTPS is required outside localhost), then reload — or enter the ticket ID below."
-          );
-        }
-      });
+      if (cancelled) return;
+      const instance = new Html5Qrcode("qr-scanner-region");
+      qr = instance as unknown as typeof qr;
+      started = instance
+        .start(
+          { facingMode: "environment" },
+          { fps: 10, qrbox: 250 },
+          (text: string) => {
+            if (lockedRef.current) return;
+            const now = Date.now();
+            if (text === lastScanRef.current.text && now - lastScanRef.current.at < 4000) return;
+            lastScanRef.current = { text, at: now };
+            doLookupRef.current({ qr_token: text });
+          },
+          undefined
+        )
+        .then(() => {
+          // Unmounted while the camera was starting: shut it down now.
+          if (cancelled) return instance.stop().then(() => instance.clear()).catch(() => {});
+        })
+        .catch(() => {
+          if (!cancelled) {
+            setCameraError(
+              "Camera unavailable. Allow camera access in the browser (HTTPS is required outside localhost), then reload — or enter the ticket ID below."
+            );
+          }
+        });
     });
+
     return () => {
+      cancelled = true;
       mountedRef.current = false;
       if (bannerTimer.current) clearTimeout(bannerTimer.current);
-      if (scanner) scanner.stop().catch(() => {});
+      const instance = qr;
+      if (instance && started) {
+        // Wait for any in-flight start, then stop the stream and remove the <video>.
+        started.then(() => instance.stop()).then(() => instance.clear()).catch(() => {});
+      }
     };
-  }, [doLookup]);
+  }, []);
 
   function cancelLookup() {
     setLookup(null);
