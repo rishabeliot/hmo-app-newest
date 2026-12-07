@@ -118,6 +118,44 @@ export function Scanner({ eventId, showAttendeeList }: { eventId: string; showAt
     [release]
   );
 
+  /** Admits `quantity` people of a looked-up booking and shows the result banner. */
+  const admit = useCallback(
+    async (l: Lookup, quantity: number) => {
+      setBusy(true);
+      try {
+        const r = await adminFetch<{ admitted_now: number; remaining: number; quantity: number; admitted_count: number }>(
+          `/api/admin/events/${eventId}/scan/admit`,
+          { method: "POST", json: { ticket_id: l.ticket_id, quantity, method: l.method, device_id: deviceId() } }
+        );
+        if (!mountedRef.current) return;
+        setLookup(null);
+        setSelected(null);
+        setBanner({
+          kind: "success",
+          title: r.quantity === 1 ? `Admitted · ${l.attendee_name ?? "Guest"}` : `Admitted ${r.admitted_now}`,
+          detail:
+            r.remaining > 0
+              ? `${r.remaining} of ${r.quantity} still to enter on this ticket`
+              : r.quantity === 1
+                ? [l.pass_name, "1 of 1 entered"].filter(Boolean).join(" · ")
+                : `All ${r.quantity} entered`,
+        });
+        lastScanRef.current.at = Date.now();
+        release(2500);
+        refreshStats();
+      } catch (e) {
+        if (!mountedRef.current) return;
+        setLookup(null);
+        setSelected(null);
+        showError(e);
+        refreshStats();
+      } finally {
+        if (mountedRef.current) setBusy(false);
+      }
+    },
+    [eventId, release, refreshStats, showError]
+  );
+
   const doLookup = useCallback(
     async (body: { qr_token: string } | { ticket_id: string }) => {
       lockedRef.current = true;
@@ -126,15 +164,21 @@ export function Scanner({ eventId, showAttendeeList }: { eventId: string; showAt
       try {
         const data = await adminFetch<Lookup>(`/api/admin/events/${eventId}/scan/lookup`, { method: "POST", json: body });
         if (!mountedRef.current) return;
+        if (data.remaining === 1) {
+          // One person left (a single ticket, or the last of a group): admit straight away.
+          await admit(data, 1);
+          return;
+        }
+        // Several people on this booking (group pass or several tickets): choose how many.
         setLookup(data);
-        setSelected(data.remaining === 1 ? 1 : null);
+        setSelected(null);
       } catch (e) {
         if (mountedRef.current) showError(e);
       } finally {
         if (mountedRef.current) setBusy(false);
       }
     },
-    [eventId, showError]
+    [eventId, showError, admit]
   );
 
   // Latest lookup handler, so the camera doesn't restart when it changes identity.
@@ -197,31 +241,10 @@ export function Scanner({ eventId, showAttendeeList }: { eventId: string; showAt
     lockedRef.current = false;
   }
 
-  async function confirmAdmit() {
-    if (!lookup || !selected) return;
-    setBusy(true);
-    try {
-      const r = await adminFetch<{ admitted_now: number; remaining: number; quantity: number; admitted_count: number }>(
-        `/api/admin/events/${eventId}/scan/admit`,
-        { method: "POST", json: { ticket_id: lookup.ticket_id, quantity: selected, method: lookup.method, device_id: deviceId() } }
-      );
-      setLookup(null);
-      setBanner({
-        kind: "success",
-        title: `Admitted ${r.admitted_now}`,
-        detail: r.remaining > 0 ? `${r.remaining} of ${r.quantity} still to enter on this ticket` : `All ${r.quantity} entered`,
-      });
-      lastScanRef.current.at = Date.now();
-      release(2500);
-      refreshStats();
-    } catch (e) {
-      setLookup(null);
-      showError(e);
-      refreshStats();
-    } finally {
-      setBusy(false);
-    }
+  function confirmAdmit() {
+    if (lookup && selected) admit(lookup, selected);
   }
+
 
   function submitManual() {
     const id = manualId.trim();
