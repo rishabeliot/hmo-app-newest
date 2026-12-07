@@ -202,7 +202,7 @@ export function TicketsTab({ event, onSaved, notify }: TabProps) {
                 </Col>
               </Row>
               <Field label="Description" hint="Shown under the ticket, e.g. “Entry all night. No re-entry once you leave.”">
-                <input value={t.description} onChange={(e) => upd({ description: e.target.value })} style={fieldInput} maxLength={300} />
+                <SuggestInput value={t.description} onChange={(v) => upd({ description: v.slice(0, 300) })} options={sug?.ticketDescriptions} />
               </Field>
               <div style={{ display: "flex", gap: "6px", justifyContent: "flex-end", alignItems: "center" }}>
                 <button type="button" aria-label="Move up" disabled={i === 0} onClick={() => move(-1)} style={{ ...small, opacity: i === 0 ? 0.3 : 1 }}>
@@ -234,7 +234,7 @@ export function TicketsTab({ event, onSaved, notify }: TabProps) {
               </Col>
               <Col min={240}>
                 <Field label={i === 0 ? "Description" : ""}>
-                  <input value={o.description} onChange={(e) => upd({ description: e.target.value })} style={fieldInput} placeholder="e.g. Open bar all night" />
+                  <SuggestInput value={o.description} onChange={(v) => upd({ description: v })} options={sug?.optionDescriptions} placeholder="e.g. Open bar all night" />
                 </Field>
               </Col>
               <Col min={120}>

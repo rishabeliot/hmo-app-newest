@@ -205,6 +205,11 @@ export function useEventDraft<T extends Record<string, unknown>>(initial: T) {
 
 export type Suggestions = {
   artists: string[];
+  setTimes: string[];
+  ticketDescriptions: string[];
+  optionDescriptions: string[];
+  /** Past question → its most recent answer. */
+  faqAnswers: Record<string, string>;
   venues: string[];
   locations: string[];
   cities: string[];

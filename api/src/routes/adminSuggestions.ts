@@ -38,8 +38,9 @@ router.get(
   '/suggestions',
   requirePermission('events.create'),
   ah(async (_req, res) => {
-    const [artists, venues, locations, cities, ageLimits, faqQuestions, stageNames, ticketNames, optionNames] = await Promise.all([
+    const [artists, setTimes, venues, locations, cities, ageLimits, faqQuestions, stageNames, ticketNames, optionNames, ticketDescriptions, optionDescriptions, faqRows] = await Promise.all([
       col(sql`SELECT DISTINCT trim(l->>'name') AS v FROM events, jsonb_array_elements(lineup) l`),
+      col(sql`SELECT DISTINCT trim(l->>'setTime') AS v FROM events, jsonb_array_elements(lineup) l`),
       col(sql`SELECT DISTINCT trim(venue) AS v FROM events`),
       col(sql`SELECT DISTINCT trim(location) AS v FROM events`),
       col(sql`SELECT DISTINCT trim(city) AS v FROM events`),
@@ -48,10 +49,16 @@ router.get(
       col(sql`SELECT DISTINCT trim(name) AS v FROM ticket_stages`),
       col(sql`SELECT DISTINCT trim(name) AS v FROM ticket_packages`),
       col(sql`SELECT DISTINCT trim(name) AS v FROM ticket_types`),
+      col(sql`SELECT DISTINCT trim(description) AS v FROM ticket_packages`),
+      col(sql`SELECT DISTINCT trim(description) AS v FROM ticket_types`),
+      // Most recent answer for each question, so picking a past question can fill its answer.
+      db.execute(sql`SELECT DISTINCT ON (lower(trim(f->>'question'))) trim(f->>'question') AS q, f->>'answer' AS a
+                     FROM events, jsonb_array_elements(faqs) f ORDER BY lower(trim(f->>'question')), events.created_at DESC`),
     ]);
     res.setHeader('Cache-Control', 'no-store');
     res.json({
       artists: merge(DEFAULTS.artists, artists),
+      setTimes: merge(setTimes),
       venues: merge(venues),
       locations: merge(locations),
       cities: merge(DEFAULTS.cities, cities),
@@ -60,6 +67,9 @@ router.get(
       stageNames: merge(DEFAULTS.stageNames, stageNames),
       ticketNames: merge(DEFAULTS.ticketNames, ticketNames),
       optionNames: merge(DEFAULTS.optionNames, optionNames),
+      ticketDescriptions: merge(ticketDescriptions),
+      optionDescriptions: merge(optionDescriptions),
+      faqAnswers: Object.fromEntries(faqRows.map((r) => [(r as { q: string }).q, (r as { a: string }).a])),
     });
   })
 );

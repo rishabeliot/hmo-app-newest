@@ -96,7 +96,7 @@ export function ContentTab({ event, onSaved, notify }: TabProps) {
               </Col>
               <Col min={120}>
                 <Field label="Set time">
-                  <input value={a.setTime ?? ""} onChange={(e) => update({ setTime: e.target.value })} style={fieldInput} placeholder="e.g. 10:00 – 11:30" />
+                  <SuggestInput value={a.setTime ?? ""} onChange={(v) => update({ setTime: v })} options={sug?.setTimes} placeholder="e.g. 10:00 – 11:30" />
                 </Field>
               </Col>
             </Row>
@@ -124,7 +124,16 @@ export function ContentTab({ event, onSaved, notify }: TabProps) {
           render={(f, update) => (
             <>
               <Field label="Question">
-                <SuggestInput value={f.question} onChange={(v) => update({ question: v })} options={sug?.faqQuestions} placeholder="Pick a past question or type a new one" />
+                <SuggestInput
+                  value={f.question}
+                  onChange={(v) => {
+                    // Picking a past question fills its answer (only if the answer is still empty)
+                    const past = sug?.faqAnswers?.[v.trim()];
+                    update(past && !f.answer.trim() ? { question: v, answer: past } : { question: v });
+                  }}
+                  options={sug?.faqQuestions}
+                  placeholder="Pick a past question or type a new one"
+                />
               </Field>
               <Field label="Answer">
                 <textarea value={f.answer} onChange={(e) => update({ answer: e.target.value })} rows={2} style={{ ...fieldInput, resize: "vertical" }} />
