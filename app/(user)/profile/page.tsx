@@ -63,7 +63,7 @@ export default function ProfilePage() {
   async function handleSignOut() {
     track("signed_out");
     await fetch("/api/auth/logout", { method: "POST" });
-    router.push("/login");
+    router.push("/events");
   }
 
   if (loading) {

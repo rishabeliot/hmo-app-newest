@@ -25,11 +25,13 @@ export function middleware(req: NextRequest) {
     return NextResponse.next();
   }
 
+  // Customers log in from the sheet on the events page; there's no separate login page.
+  // Anything that needs a login (or the old /login URL) lands on /events.
+  if (pathname === "/login") {
+    return NextResponse.redirect(new URL("/events", req.url));
+  }
   const customer = !!req.cookies.get("hmo_jwt")?.value;
   if (!customer && (pathname.startsWith("/tickets") || pathname.startsWith("/bookings") || pathname.startsWith("/profile"))) {
-    return NextResponse.redirect(new URL("/login", req.url));
-  }
-  if (customer && pathname === "/login") {
     return NextResponse.redirect(new URL("/events", req.url));
   }
 
