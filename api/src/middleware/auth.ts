@@ -40,12 +40,10 @@ export const optionalAuth = ah(async (req: Request, res: Response, next: NextFun
     next();
     return;
   }
+  // Public routes: a token that's invalid, expired or for a deleted / logged-out account is
+  // treated as no login at all, so a stale cookie never breaks the events pages.
   const user = await resolveCustomer(token);
-  if (!user) {
-    res.status(401).json({ error: 'Invalid or expired token' });
-    return;
-  }
-  req.user = user;
+  if (user) req.user = user;
   next();
 });
 
