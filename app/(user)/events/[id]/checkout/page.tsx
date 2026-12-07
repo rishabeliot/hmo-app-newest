@@ -85,6 +85,8 @@ export default function CheckoutPage() {
   const [termsOpen, setTermsOpen] = useState(false);
   const [paying, setPaying] = useState(false);
   const [showAuthSheet, setShowAuthSheet] = useState(false);
+  /** Logged in but missing name / WhatsApp number: the sheet opens at the details step. */
+  const [profileGap, setProfileGap] = useState<{ name: string | null } | null>(null);
   const [showLoader, setShowLoader] = useState(false);
   const [groupNamesOpen, setGroupNamesOpen] = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(false);
@@ -116,10 +118,11 @@ export default function CheckoutPage() {
     // Fetch event data + auth state
     Promise.all([
       fetch(`/api/events/${routeKey}`).then((r) => r.ok ? r.json() : null),
-      fetch("/api/auth/me").then((r) => r.ok ? "authenticated" as const : "unauthenticated" as const).catch(() => "unauthenticated" as const),
-    ]).then(([eventData, auth]) => {
+      fetch("/api/auth/me").then((r) => (r.ok ? r.json() : null)).catch(() => null),
+    ]).then(([eventData, me]) => {
       setEvent(eventData);
-      setAuthState(auth);
+      setAuthState(me ? "authenticated" : "unauthenticated");
+      setProfileGap(me && (!me.name || !me.phoneNumber) ? { name: me.name ?? null } : null);
       track("checkout_viewed", { event_id: eventData?.id ?? routeKey });
       // Old id links → the readable /events/<slug>/checkout address
       if (eventData?.slug && routeKey !== eventData.slug) {
@@ -151,6 +154,7 @@ export default function CheckoutPage() {
     const updated = await fetchEvent();
     setEvent(updated);
     setAuthState("authenticated");
+    setProfileGap(null);
   }
 
   async function handlePay() {
@@ -158,7 +162,7 @@ export default function CheckoutPage() {
       showToast("Please accept terms first");
       return;
     }
-    if (authState !== "authenticated") {
+    if (authState !== "authenticated" || profileGap) {
       setShowAuthSheet(true);
       return;
     }
@@ -179,6 +183,13 @@ export default function CheckoutPage() {
         body: JSON.stringify({ event_id: eventId, items }),
       });
       const orderData = await orderRes.json();
+
+      if (orderRes.status === 409 && orderData.code === "profile_incomplete") {
+        setProfileGap({ name: null });
+        setShowAuthSheet(true);
+        setPaying(false);
+        return;
+      }
 
       if (orderRes.status === 409 && orderData.ticket_id) {
         router.push(`/tickets/${orderData.ticket_id}`);
@@ -803,6 +814,7 @@ export default function CheckoutPage() {
         open={showAuthSheet}
         onClose={() => setShowAuthSheet(false)}
         onSuccess={handleAuthSuccess}
+        completeProfile={profileGap}
       />
       <EventTermsSheet open={termsOpen} onClose={() => setTermsOpen(false)} eventTerms={event?.terms} />
       <Toast message={message} visible={visible} />

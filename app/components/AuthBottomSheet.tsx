@@ -8,6 +8,11 @@ export interface AuthBottomSheetProps {
   open: boolean;
   onClose: () => void;
   onSuccess: (isNewUser: boolean, email: string) => void;
+  /**
+   * Open straight at the details step for an account that is already logged in but has no
+   * name / WhatsApp number (e.g. the page was reloaded mid-signup). Pre-fills what exists.
+   */
+  completeProfile?: { name?: string | null } | null;
 }
 
 type Phase = "email" | "otp" | "profile";
@@ -16,7 +21,7 @@ function isValidEmail(email: string) {
   return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
 }
 
-export default function AuthBottomSheet({ open, onClose, onSuccess }: AuthBottomSheetProps) {
+export default function AuthBottomSheet({ open, onClose, onSuccess, completeProfile }: AuthBottomSheetProps) {
   const [phase, setPhase] = useState<Phase>("email");
   const [email, setEmail] = useState("");
   const [emailError, setEmailError] = useState("");
@@ -50,8 +55,21 @@ export default function AuthBottomSheet({ open, onClose, onSuccess }: AuthBottom
       setProfileDob("");
       setProfileError("");
       setReturningUser(false);
+      if (completeProfile) {
+        setPhase("profile");
+        setReturningUser(true);
+        setProfileName(completeProfile.name ?? "");
+      }
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
+
+  // Once the email is verified, the details step can't be dismissed: the account must have a
+  // name and WhatsApp number before it can do anything else.
+  const dismissible = phase !== "profile";
+  const requestClose = () => {
+    if (dismissible) onClose();
+  };
 
   // 30-second countdown when OTP phase starts
   useEffect(() => {
@@ -272,7 +290,7 @@ export default function AuthBottomSheet({ open, onClose, onSuccess }: AuthBottom
             display: "flex",
             alignItems: "flex-end",
           }}
-          onClick={onClose}
+          onClick={requestClose}
         >
           <motion.div
             initial={{ y: "100%" }}

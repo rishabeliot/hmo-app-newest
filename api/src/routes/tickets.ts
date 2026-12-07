@@ -45,6 +45,13 @@ router.post('/create-order', requireAuth, async (req: Request, res: Response): P
 
   const userId = req.user!.user_id;
 
+  // Every booking needs the buyer's name and WhatsApp number (the login sheet asks for them).
+  const [buyer] = await db.select({ name: users.name, phone: users.phoneNumber }).from(users).where(eq(users.id, userId));
+  if (!buyer?.name?.trim() || !buyer?.phone?.trim()) {
+    res.status(409).json({ error: 'Add your name and WhatsApp number to continue', code: 'profile_incomplete' });
+    return;
+  }
+
   // Sales must be open: the page hides the button, but the API is the real gate.
   const [saleEvent] = await db
     .select({ status: events.status, isTicketingClosed: events.isTicketingClosed })
