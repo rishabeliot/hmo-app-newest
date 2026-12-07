@@ -778,7 +778,11 @@ export default function CheckoutPage() {
               const res = await fetch("/api/tickets/dev-confirm", {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ event_id: eventId }),
+                // Same cart as the Pay button (local testing only; the API refuses this in production)
+                body: JSON.stringify({
+                  event_id: eventId,
+                  items: (cart?.items ?? []).map((item) => ({ package_id: item.packageId, type_id: item.typeId, quantity: item.quantity })),
+                }),
               });
               const data = await res.json();
               if (res.ok) {

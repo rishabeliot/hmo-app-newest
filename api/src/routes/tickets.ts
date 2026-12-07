@@ -20,17 +20,21 @@ function getRazorpay() {
   });
 }
 
-// POST /tickets/create-order
-// Accepts either legacy { event_id, package_id, type_id, attendees }
-// or multi-item { event_id, items: [{ package_id?, type_id?, quantity }], attendees? }
-router.post('/create-order', requireAuth, async (req: Request, res: Response): Promise<void> => {
-  try {
+type AttendeeInput = { name?: string; email?: string; phone_number?: string };
+type OrderItemInput = { package_id?: string; type_id?: string; quantity: number; attendees?: AttendeeInput[] };
+
+/**
+ * Shared checks + server-side pricing for a purchase (create-order, and dev-confirm in local
+ * testing): profile complete, event on sale, allowlist, not already booked, every ticket on
+ * sale. Sends the error response and returns null when the order can't go ahead.
+ */
+async function prepareOrder(req: Request, res: Response) {
   const { event_id, package_id, type_id, attendees } = req.body;
-  let { items } = req.body as { items?: Array<{ package_id?: string; type_id?: string; quantity: number; attendees?: Array<{ name?: string; email?: string; phone_number?: string }> }> };
+  let { items } = req.body as { items?: OrderItemInput[] };
 
   if (!event_id || typeof event_id !== 'string') {
     res.status(400).json({ error: 'event_id is required' });
-    return;
+    return null;
   }
 
   // Backward compat: wrap legacy single-item into items array
@@ -40,7 +44,7 @@ router.post('/create-order', requireAuth, async (req: Request, res: Response): P
 
   if (items.length === 0) {
     res.status(400).json({ error: 'At least one item is required' });
-    return;
+    return null;
   }
 
   const userId = req.user!.user_id;
@@ -49,7 +53,7 @@ router.post('/create-order', requireAuth, async (req: Request, res: Response): P
   const [buyer] = await db.select({ name: users.name, phone: users.phoneNumber }).from(users).where(eq(users.id, userId));
   if (!buyer?.name?.trim() || !buyer?.phone?.trim()) {
     res.status(409).json({ error: 'Add your name and WhatsApp number to continue', code: 'profile_incomplete' });
-    return;
+    return null;
   }
 
   // Sales must be open: the page hides the button, but the API is the real gate.
@@ -59,11 +63,11 @@ router.post('/create-order', requireAuth, async (req: Request, res: Response): P
     .where(eq(events.id, event_id));
   if (!saleEvent || saleEvent.status === 'draft') {
     res.status(404).json({ error: 'Event not found' });
-    return;
+    return null;
   }
   if (saleEvent.isTicketingClosed) {
     res.status(409).json({ error: 'Ticket sales for this event are closed' });
-    return;
+    return null;
   }
 
   const [allowlistRow] = await db
@@ -73,7 +77,7 @@ router.post('/create-order', requireAuth, async (req: Request, res: Response): P
 
   if (!allowlistRow) {
     res.status(403).json({ error: 'You are not on the allowlist for this event' });
-    return;
+    return null;
   }
 
   if (allowlistRow.bookingStatus === 'Booked') {
@@ -82,14 +86,14 @@ router.post('/create-order', requireAuth, async (req: Request, res: Response): P
       .from(tickets)
       .where(and(eq(tickets.eventId, event_id), eq(tickets.userId, userId), eq(tickets.isPackagePurchaser, true)));
     res.status(409).json({ error: 'Ticket already confirmed for this event', ticket_id: existingTicket?.id });
-    return;
+    return null;
   }
 
   // Resolve prices for all items (server-side — never trust client amount)
   const resolvedItems: Array<{
     resolved: Awaited<ReturnType<typeof resolvePrice>>;
     quantity: number;
-    attendees?: Array<{ name?: string; email?: string; phone_number?: string }>;
+    attendees?: AttendeeInput[];
   }> = [];
   let totalAmount = 0;
 
@@ -100,13 +104,27 @@ router.post('/create-order', requireAuth, async (req: Request, res: Response): P
     } catch (err) {
       // Unknown ticket, or not on sale in the current stage
       res.status(400).json({ error: err instanceof Error ? err.message : 'This ticket is not available' });
-      return;
+      return null;
     }
     // Same cap as the ticket sheet (10 of one ticket per order)
     const qty = Math.min(10, Math.max(1, Math.floor(Number(item.quantity) || 1)));
     totalAmount += resolved.price * qty;
     resolvedItems.push({ resolved, quantity: qty, attendees: item.attendees });
   }
+
+
+  return { event_id: event_id as string, userId, attendees: attendees as AttendeeInput[] | undefined, resolvedItems, totalAmount };
+}
+
+// POST /tickets/create-order
+// Accepts either legacy { event_id, package_id, type_id, attendees }
+// or multi-item { event_id, items: [{ package_id?, type_id?, quantity }], attendees? }
+router.post('/create-order', requireAuth, async (req: Request, res: Response): Promise<void> => {
+  try {
+  const prepared = await prepareOrder(req, res);
+  if (!prepared) return;
+  const { event_id, userId, attendees, resolvedItems } = prepared;
+  let { totalAmount } = prepared;
 
   if (!process.env.RAZORPAY_KEY_ID || !process.env.RAZORPAY_KEY_SECRET) {
     console.error('[create-order] RAZORPAY_KEY_ID / RAZORPAY_KEY_SECRET are not set');
@@ -218,77 +236,39 @@ router.post('/confirm', requireAuth, async (req: Request, res: Response): Promis
   }
 });
 
-// POST /tickets/dev-confirm (dev only)
+// POST /tickets/dev-confirm (local testing only) — { event_id, items } like create-order.
+// Books exactly what's in the cart through the same checks, rows and confirmation as a real
+// payment (one QR per booking, confirmation email), just without Razorpay. Fail-closed: only
+// with ALLOW_DEV_CONFIRM=true and never with NODE_ENV=production.
 router.post('/dev-confirm', requireAuth, async (req: Request, res: Response): Promise<void> => {
   try {
-  // Issues a confirmed ticket WITHOUT payment. Fail-closed: only when explicitly enabled
-  // (ALLOW_DEV_CONFIRM=true) and never with NODE_ENV=production.
-  if (process.env.ALLOW_DEV_CONFIRM !== 'true' || process.env.NODE_ENV === 'production') {
-    res.status(404).json({ error: 'Not found' });
-    return;
-  }
+    if (process.env.ALLOW_DEV_CONFIRM !== 'true' || process.env.NODE_ENV === 'production') {
+      res.status(404).json({ error: 'Not found' });
+      return;
+    }
+    const prepared = await prepareOrder(req, res);
+    if (!prepared) return;
+    const { event_id, userId, attendees, resolvedItems } = prepared;
 
-  const { event_id } = req.body;
-  if (!event_id || typeof event_id !== 'string') {
-    res.status(400).json({ error: 'event_id is required' });
-    return;
-  }
-
-  const userId = req.user!.user_id;
-
-  const [allowlistRow] = await db
-    .select()
-    .from(eventAllowlist)
-    .where(and(eq(eventAllowlist.eventId, event_id), eq(eventAllowlist.userId, userId)));
-
-  if (!allowlistRow) {
-    res.status(403).json({ error: 'You are not on the allowlist for this event' });
-    return;
-  }
-
-  if (allowlistRow.bookingStatus === 'Booked') {
-    const [existingTicket] = await db
-      .select()
-      .from(tickets)
-      .where(and(eq(tickets.eventId, event_id), eq(tickets.userId, userId)));
-    res.status(409).json({ error: 'Already booked', ticket_id: existingTicket?.id });
-    return;
-  }
-
-  // Find or insert ticket in pending state
-  const existingTickets = await db
-    .select()
-    .from(tickets)
-    .where(and(eq(tickets.eventId, event_id), eq(tickets.userId, userId)));
-
-  let ticketId: string;
-  if (existingTickets.length > 0) {
-    ticketId = existingTickets[0].id;
-  } else {
-    const [inserted] = await db
-      .insert(tickets)
-      .values({ id: await newPrimaryTicketId(db), eventId: event_id, userId, bookingStatus: 'pending' })
-      .returning({ id: tickets.id });
-    ticketId = inserted.id;
-  }
-
-  const [eventForQr] = await db.select().from(events).where(eq(events.id, event_id));
-  const qrCodeToken = signQrToken({ id: ticketId, eventId: event_id, userId }, eventForQr);
-
-  const [confirmed] = await db
-    .update(tickets)
-    .set({ bookingStatus: 'confirmed', qrCodeToken })
-    .where(eq(tickets.id, ticketId))
-    .returning();
-
-  await db
-    .update(eventAllowlist)
-    .set({ bookingStatus: 'Booked' })
-    .where(and(eq(eventAllowlist.eventId, event_id), eq(eventAllowlist.userId, userId)));
-
-  await sendBookingConfirmation(confirmed);
-
-  res.status(200).json({ ticket_id: ticketId });
+    const [purchaser] = await db.select({ name: users.name }).from(users).where(eq(users.id, userId));
+    const orderId = `dev_${crypto.randomUUID()}`;
+    await db.transaction(async (tx) => {
+      await tx.delete(tickets).where(and(eq(tickets.eventId, event_id), eq(tickets.userId, userId), eq(tickets.bookingStatus, 'pending')));
+      await insertBookingRows(tx, {
+        eventId: event_id,
+        userId,
+        purchaserName: purchaser?.name ?? 'Guest',
+        razorpayOrderId: orderId,
+        items: resolvedItems,
+        fallbackAttendees: attendees,
+      });
+    });
+    const result = await confirmPaidOrder(orderId, null);
+    if (!result) {
+      res.status(500).json({ error: 'Could not confirm the test booking' });
+      return;
+    }
+    res.status(200).json({ ticket_id: result.primary.id, package_purchase_id: result.primary.packagePurchaseId });
   } catch (err) {
     console.error('[dev-confirm]', err);
     res.status(500).json({ error: String(err instanceof Error ? err.message : err) });
