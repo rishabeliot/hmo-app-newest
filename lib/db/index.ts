@@ -12,6 +12,8 @@ const client =
     // a longer idle_timeout avoids a reconnect while a user is fetching their OTP email.
     max: 5,
     idle_timeout: 300,
+    // Keep prepared statements (the default): measured from India, a repeated query is one
+    // round trip (~0.3 s) prepared vs two (~0.9 s) with prepare: false.
     connect_timeout: 10,
   });
 

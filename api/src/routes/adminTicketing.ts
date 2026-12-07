@@ -68,8 +68,8 @@ router.get(
   '/events/:id/ticketing',
   requirePermission('events.read_assigned', byEventParam),
   ah(async (req, res) => {
-    const setup = await loadSetup(db, req.eventId!);
-    res.json({ ...setup, sold: await soldBreakdown(req.eventId!) });
+    const [setup, sold] = await Promise.all([loadSetup(db, req.eventId!), soldBreakdown(req.eventId!)]);
+    res.json({ ...setup, sold });
   })
 );
 

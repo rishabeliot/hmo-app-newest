@@ -401,7 +401,8 @@ router.get(
   ah(async (req, res) => {
     const eventId = req.eventId!;
     const confirmed = and(eq(tickets.eventId, eventId), eq(tickets.bookingStatus, 'confirmed'), customersOnly);
-    const [booking] = await db
+    const [[booking], [event], entry] = await Promise.all([
+      db
       .select({
         total_booked: sql<number>`COUNT(DISTINCT COALESCE(${tickets.razorpayOrderId}, ${tickets.id}::text))`.mapWith(Number),
         people_booked: sql<number>`COUNT(*)`.mapWith(Number),
@@ -411,9 +412,10 @@ router.get(
       })
       .from(tickets)
       .innerJoin(users, eq(tickets.userId, users.id))
-      .where(confirmed);
-    const [event] = await db.select({ capacity: events.capacity }).from(events).where(eq(events.id, eventId));
-    const entry = await entryStats(eventId);
+      .where(confirmed),
+      db.select({ capacity: events.capacity }).from(events).where(eq(events.id, eventId)),
+      entryStats(eventId),
+    ]);
     res.json({ stats: { ...booking, capacity: event?.capacity ?? null, ...entry } });
   })
 );

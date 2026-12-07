@@ -1,6 +1,6 @@
 import type { NextFunction, Request, Response } from 'express';
 import { bearer, verifyCustomerToken, verifyStaffToken } from '../auth/tokens';
-import { loadStaffAccess, loadUserForAuth } from '../auth/access';
+import { loadActiveAssignments, loadUserForAuth } from '../auth/access';
 import { can, hasAnyStaffAccess, type Permission } from '../auth/permissions';
 import { ah, HttpError, isUuid } from '../lib/http';
 
@@ -65,11 +65,12 @@ export const requireStaff = ah(async (req: Request, _res: Response, next: NextFu
     throw new HttpError(401, 'session_expired', 'Your login has expired. Please log in again.');
   }
   if (!isUuid(identity.userId)) throw new HttpError(401, 'session_expired', 'Your login has expired. Please log in again.');
-  const user = await loadUserForAuth(identity.userId);
+  // User and assignments in parallel (one round trip instead of two).
+  const [user, assignments] = await Promise.all([loadUserForAuth(identity.userId), loadActiveAssignments(identity.userId)]);
   if (!user || user.tokenVersion !== identity.tokenVersion) {
     throw new HttpError(401, 'session_revoked', 'You have been logged out. Please log in again.');
   }
-  const access = await loadStaffAccess(user);
+  const access = { userId: user.id, email: user.email, name: user.name, platformRole: user.platformRole, assignments };
   if (!hasAnyStaffAccess(access)) {
     throw new HttpError(403, 'no_staff_access', 'This account no longer has team access');
   }
