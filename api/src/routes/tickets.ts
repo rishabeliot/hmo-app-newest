@@ -101,6 +101,12 @@ router.post('/create-order', requireAuth, async (req: Request, res: Response): P
     resolvedItems.push({ resolved, quantity: qty, attendees: item.attendees });
   }
 
+  if (!process.env.RAZORPAY_KEY_ID || !process.env.RAZORPAY_KEY_SECRET) {
+    console.error('[create-order] RAZORPAY_KEY_ID / RAZORPAY_KEY_SECRET are not set');
+    res.status(503).json({ error: "Payments aren't set up on this server yet. Please try again later." });
+    return;
+  }
+
   // Booking fee + GST from the event's settings: the same calculation checkout displays.
   const [eventRow] = await db.select().from(events).where(eq(events.id, event_id));
   if (!eventRow) {
