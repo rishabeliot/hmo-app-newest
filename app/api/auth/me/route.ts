@@ -9,6 +9,10 @@ export async function GET(req: NextRequest) {
     headers: { Authorization: `Bearer ${token}` },
   });
 
-  const data = await res.json();
-  return NextResponse.json(data, { status: res.status });
+  const data = await res.json().catch(() => ({}));
+  const response = NextResponse.json(data, { status: res.status });
+  // Session no longer valid (expired, logged out everywhere, account deleted): clear the
+  // stale cookie so the app shows the logged-out state instead of half-working.
+  if (res.status === 401) response.cookies.set("hmo_jwt", "", { httpOnly: true, sameSite: "lax", path: "/", secure: process.env.NODE_ENV === "production", maxAge: 0 });
+  return response;
 }

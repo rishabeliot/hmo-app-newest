@@ -8,6 +8,8 @@ import AuthBottomSheet from "@/app/components/AuthBottomSheet";
 
 interface TicketData {
   id: string;
+  /** "HMO-XXXXXXXX", unique per booking. */
+  bookingRef?: string;
   eventId: string;
   userId: string;
   bookingStatus: string;
@@ -21,6 +23,8 @@ interface TicketData {
     venue: string | null;
     location: string | null;
     backgroundImageUrl: string | null;
+    /** Landscape poster (3120×1200) from admin → Posters. */
+    ticketVisualUrl?: string | null;
     mapsUrl: string | null;
     timeDisplay: string | null;
   } | null;
@@ -78,7 +82,8 @@ export default function TicketConfirmationPage() {
   }, [id]);
 
   const event = ticket?.event;
-  const shortId = id.substring(0, 8).toUpperCase();
+  // The booking's reference (same on every ticket of a group); falls back to this ticket's id.
+  const shortId = (ticket?.bookingRef?.replace(/^HMO-/, "") ?? id.substring(0, 8)).toUpperCase();
 
   const totalAdmits = packageData
     ? packageData.tickets.length
@@ -114,16 +119,16 @@ export default function TicketConfirmationPage() {
   return (
     <>
       <main className="min-h-dvh" style={{ backgroundColor: "#0A090C", paddingBottom: "24px" }}>
-        {/* Hero image — full width, object-fit: fill */}
-        {event?.backgroundImageUrl && (
+        {/* Poster: the landscape poster (2.6:1); falls back to the portrait one cropped */}
+        {(event?.ticketVisualUrl || event?.backgroundImageUrl) && (
           <div style={{ position: "relative" }}>
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img
-              src={event.backgroundImageUrl}
+              src={(event.ticketVisualUrl || event.backgroundImageUrl)!}
               alt={event.title}
               style={{
                 width: "100%",
-                aspectRatio: "16/9",
+                aspectRatio: event.ticketVisualUrl ? "2.6/1" : "16/9",
                 objectFit: "cover",
                 display: "block",
               }}
@@ -259,19 +264,22 @@ export default function TicketConfirmationPage() {
 
               {/* Right — info */}
               <div style={{ padding: "16px 16px 16px 16px", display: "flex", flexDirection: "column", justifyContent: "center" }}>
-                <p
-                  style={{
-                    fontFamily: "var(--font-dm-sans)",
-                    fontSize: "11px",
-                    fontWeight: 400,
-                    color: "rgba(10,9,12,.5)",
-                    letterSpacing: "0.14em",
-                    textTransform: "uppercase",
-                    margin: "0 0 8px",
-                  }}
-                >
-                  One code &middot; whole booking
-                </p>
+                {/* Only meaningful for group bookings: one QR, one scan per person */}
+                {totalAdmits > 1 && (
+                  <p
+                    style={{
+                      fontFamily: "var(--font-dm-sans)",
+                      fontSize: "11px",
+                      fontWeight: 400,
+                      color: "rgba(10,9,12,.5)",
+                      letterSpacing: "0.14em",
+                      textTransform: "uppercase",
+                      margin: "0 0 8px",
+                    }}
+                  >
+                    One code &middot; whole booking
+                  </p>
+                )}
                 <p
                   style={{
                     fontFamily: "var(--font-dm-sans)",

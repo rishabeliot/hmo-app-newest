@@ -36,6 +36,9 @@ yarn-error.log*
 
 # DB dumps — never commit
 *.sql
+# ...but Drizzle migrations must be committed (the unanchored rule above used to hide them)
+!infra/migrations/*.sql
+!infra/migrations/legacy/*.sql
 
 # drizzle kit cache
 .drizzle/

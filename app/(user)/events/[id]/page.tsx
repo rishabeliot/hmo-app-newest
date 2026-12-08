@@ -6,9 +6,13 @@ import { track } from "@/lib/analytics";
 import TicketBottomSheet from "@/app/components/TicketBottomSheet";
 import ProfileSidebar from "@/app/components/ProfileSidebar";
 import AuthBottomSheet from "@/app/components/AuthBottomSheet";
+import { Toast, useToast } from "@/app/components/Toast";
+import EventTermsSheet from "@/app/components/EventTermsSheet";
+import { extrasLabel, type EventFeeSettings } from "@/lib/fees";
 
 interface Event {
   id: string;
+  slug?: string;
   title: string;
   description: string | null;
   eventDate: string;
@@ -23,6 +27,19 @@ interface Event {
   isBooked: boolean;
   mapsUrl: string | null;
   defaultTicketPrice: number | null;
+  /** Full street address (admin → Venue); shown under the venue and copied by the copy button. */
+  address?: string | null;
+  /** Admin → Page content. Sections are hidden when empty. */
+  lineup?: { name: string; setTime?: string | null }[];
+  faqs?: { question: string; answer: string }[];
+  /** Event-specific terms; empty = global terms. */
+  terms?: string | null;
+  // Fee settings (events.fee_* / gst_*); optional until every environment has migration 0001
+  feeType?: EventFeeSettings["feeType"];
+  feeValue?: number;
+  feeApplies?: EventFeeSettings["feeApplies"];
+  gstRateBp?: number;
+  gstAppliesTo?: EventFeeSettings["gstAppliesTo"];
 }
 
 interface PricingData {
@@ -100,21 +117,6 @@ const NAV_BTN: React.CSSProperties = {
   justifyContent: "center",
 };
 
-/* ── FAQ data (hardcoded for now) ── */
-const FAQS = [
-  { q: "Can I buy at the door?", a: "Only if we haven\u2019t sold out online, and at the final release price. Buying here is safer." },
-  { q: "Does my whole group need to arrive together?", a: "Group passes share one QR code. Each scan lets one person in, so you can arrive separately." },
-  { q: "Can I get a refund?", a: "Tickets are non-refundable. If we cancel the event, you\u2019ll be refunded in full automatically." },
-];
-
-/* ── Lineup data (hardcoded for now) ── */
-const LINEUP = [
-  { name: "Ishaan Rao", time: "10:00 \u2013 11:30" },
-  { name: "Sameera K", time: "11:30 \u2013 1:00" },
-  { name: "NULL/VOID (live)", time: "1:00 \u2013 2:30" },
-  { name: "Tarang b2b Oslo Fog", time: "2:30 \u2013 close" },
-];
-
 export default function EventDetailPage() {
   const params = useParams();
   const router = useRouter();
@@ -124,11 +126,40 @@ export default function EventDetailPage() {
   const [pricing, setPricing] = useState<PricingData | null>(null);
   const [loading, setLoading] = useState(true);
   const [showTickets, setShowTickets] = useState(false);
+  const [termsOpen, setTermsOpen] = useState(false);
+  /** Passes in the ticket sheet's cart, shown as a badge on "Get tickets". */
+  const [cartCount, setCartCount] = useState(0);
   const [openFaq, setOpenFaq] = useState(-1);
   const [entered, setEntered] = useState(false);
   const pageRef = useRef<HTMLDivElement>(null);
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [authSheetOpen, setAuthSheetOpen] = useState(false);
+  const [sidebarRefreshKey, setSidebarRefreshKey] = useState(0);
+  const { message: toastMessage, visible: toastVisible, showToast } = useToast();
+
+  /** Copies the venue address (or, without one, the map link). */
+  async function copyVenue(text: string, what: "address" | "map link") {
+    track(what === "address" ? "venue_address_copied" : "venue_map_link_copied", { event_id: id });
+    const url = text;
+    try {
+      // navigator.clipboard needs a secure context; phones on a LAN IP (http://) don't have one
+      if (navigator.clipboard && window.isSecureContext) {
+        await navigator.clipboard.writeText(url);
+      } else {
+        const ta = document.createElement("textarea");
+        ta.value = url;
+        ta.style.position = "fixed";
+        ta.style.opacity = "0";
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand("copy");
+        document.body.removeChild(ta);
+      }
+      showToast(what === "address" ? "Address copied" : "Map link copied");
+    } catch {
+      showToast(`Couldn't copy the ${what}`);
+    }
+  }
 
   useEffect(() => {
     track("event_detail_viewed", { event_id: id });
@@ -139,6 +170,10 @@ export default function EventDetailPage() {
       fetch(`/api/events/${id}/pricing`).then((r) => r.ok ? r.json() : null).catch(() => null),
     ]).then(([eventData, pricingData]) => {
       setEvent(eventData);
+      // Old id links → the readable /events/<slug> address (no reload)
+      if (eventData?.slug && id !== eventData.slug) {
+        window.history.replaceState(null, "", `/events/${eventData.slug}`);
+      }
       setPricing(pricingData);
       setLoading(false);
     });
@@ -147,6 +182,14 @@ export default function EventDetailPage() {
     requestAnimationFrame(() => setEntered(true));
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id]);
+
+  // Pricing is user-aware (optionalAuth), so refetch it after an in-place login
+  function refreshPricing() {
+    fetch(`/api/events/${id}/pricing`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((pricingData) => { if (pricingData) setPricing(pricingData); })
+      .catch(() => {});
+  }
 
   const lowestPrice = pricing?.currentPrices?.length
     ? Math.min(...pricing.currentPrices.map((p) => p.price))
@@ -159,7 +202,9 @@ export default function EventDetailPage() {
       <div
         ref={pageRef}
         style={{
-          transform: entered ? "translateX(0)" : "translateX(100%)",
+          // "none" (not translateX(0)) once entered: any transform makes this div the containing
+          // block for position:fixed children, which pinned the bottom bar to the page end
+          transform: entered ? "none" : "translateX(100%)",
           transition: entered ? "transform .36s cubic-bezier(.2,.9,.1,1)" : "none",
           minHeight: "100dvh",
           backgroundColor: "#0A090C",
@@ -291,24 +336,61 @@ export default function EventDetailPage() {
                     <span style={{ fontSize: "15px", fontWeight: 500, color: "#F2F0F3" }}>
                       {[event.venue, event.location].filter(Boolean).join(", ")}
                     </span>
+                    {event.address && (
+                      <span style={{ fontSize: "13px", lineHeight: 1.45, color: "#A29FA8" }}>{event.address}</span>
+                    )}
                   </div>
-                  {event.mapsUrl && (
-                    <a
-                      href={event.mapsUrl}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      style={{
-                        fontSize: "14px",
-                        fontWeight: 500,
-                        color: "#F2F0F3",
-                        textDecoration: "underline",
-                        textUnderlineOffset: "3px",
-                        textDecorationColor: "rgba(242,240,243,.35)",
-                        flexShrink: 0,
-                      }}
-                    >
-                      Map
-                    </a>
+                  {(event.mapsUrl || event.address) && (
+                    <div style={{ display: "flex", alignItems: "center", flexShrink: 0, marginBottom: "-12px" }}>
+                      {/* Copy map link */}
+                      <button
+                        onClick={() => (event.address ? copyVenue(event.address, "address") : copyVenue(event.mapsUrl!, "map link"))}
+                        aria-label={event.address ? "Copy address" : "Copy map link"}
+                        style={{
+                          width: "44px",
+                          height: "44px",
+                          background: "none",
+                          border: "none",
+                          color: "rgba(242,240,243,.7)",
+                          cursor: "pointer",
+                          display: "flex",
+                          alignItems: "center",
+                          justifyContent: "center",
+                        }}
+                      >
+                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+                          <rect x="9" y="9" width="13" height="13" rx="2" />
+                          <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
+                        </svg>
+                      </button>
+                      {/* Open in Maps (only with a map link) */}
+                      {event.mapsUrl && (
+                      <a
+                        href={event.mapsUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        onClick={() => track("venue_map_opened", { event_id: id })}
+                        style={{
+                          minHeight: "44px",
+                          display: "flex",
+                          alignItems: "center",
+                          gap: "4px",
+                          fontSize: "14px",
+                          fontWeight: 500,
+                          color: "#F2F0F3",
+                          textDecoration: "underline",
+                          textUnderlineOffset: "3px",
+                          textDecorationColor: "rgba(242,240,243,.35)",
+                        }}
+                      >
+                        Map
+                        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+                          <path d="M7 17 17 7" />
+                          <path d="M8 7h9v9" />
+                        </svg>
+                      </a>
+                      )}
+                    </div>
                   )}
                 </div>
               </div>
@@ -330,10 +412,10 @@ export default function EventDetailPage() {
               )}
 
               {/* ── Lineup ── */}
-              {LINEUP.length > 0 && (
+              {(event.lineup?.length ?? 0) > 0 && (
                 <div style={{ display: "flex", flexDirection: "column" }}>
                   <span style={{ ...LABEL, paddingBottom: "10px", borderBottom: BORDER }}>Lineup</span>
-                  {LINEUP.map((act, i) => (
+                  {event.lineup!.map((act, i) => (
                     <div
                       key={i}
                       style={{
@@ -356,7 +438,7 @@ export default function EventDetailPage() {
                           flexShrink: 0,
                         }}
                       >
-                        {act.time}
+                        {act.setTime}
                       </span>
                     </div>
                   ))}
@@ -364,10 +446,10 @@ export default function EventDetailPage() {
               )}
 
               {/* ── FAQs ── */}
-              {FAQS.length > 0 && (
+              {(event.faqs?.length ?? 0) > 0 && (
                 <div style={{ display: "flex", flexDirection: "column" }}>
                   <span style={{ ...LABEL, paddingBottom: "10px", borderBottom: BORDER }}>FAQs</span>
-                  {FAQS.map((faq, i) => (
+                  {event.faqs!.map((faq, i) => (
                     <div key={i} style={{ borderBottom: BORDER }}>
                       <button
                         onClick={() => setOpenFaq(openFaq === i ? -1 : i)}
@@ -389,7 +471,7 @@ export default function EventDetailPage() {
                           cursor: "pointer",
                         }}
                       >
-                        {faq.q}
+                        {faq.question}
                         <span style={{ fontSize: "18px", color: "#A29FA8", flexShrink: 0 }}>
                           {openFaq === i ? "\u2212" : "+"}
                         </span>
@@ -403,15 +485,22 @@ export default function EventDetailPage() {
                             color: "#C8C5CD",
                           }}
                         >
-                          {faq.a}
+                          {faq.answer}
                         </p>
                       )}
                     </div>
                   ))}
-                  <a
-                    href="#"
+                  <button
+                    type="button"
+                    onClick={() => { track("event_terms_opened", { event_id: id, from: "event_page" }); setTermsOpen(true); }}
                     style={{
+                      alignSelf: "flex-start",
+                      minHeight: "44px",
                       padding: "14px 0 0",
+                      background: "none",
+                      border: "none",
+                      cursor: "pointer",
+                      fontFamily: "inherit",
                       fontSize: "14px",
                       color: "#F2F0F3",
                       textDecoration: "underline",
@@ -420,7 +509,7 @@ export default function EventDetailPage() {
                     }}
                   >
                     Event terms
-                  </a>
+                  </button>
                 </div>
               )}
             </div>
@@ -465,7 +554,9 @@ export default function EventDetailPage() {
                     <span style={{ fontSize: "14px", fontWeight: 400, color: "#C8C5CD" }}>onwards</span>
                   </span>
                 )}
-                <span style={{ fontSize: "12px", color: "#A29FA8" }}>+ fees &amp; GST</span>
+                {event.feeType && extrasLabel(event as EventFeeSettings) && (
+                  <span style={{ fontSize: "12px", color: "#A29FA8" }}>{extrasLabel(event as EventFeeSettings)}</span>
+                )}
               </div>
               <button
                 onClick={() => {
@@ -489,6 +580,14 @@ export default function EventDetailPage() {
                 }}
               >
                 Get tickets
+                {cartCount > 0 && (
+                  <span
+                    aria-label={`${cartCount} in cart`}
+                    style={{ minWidth: "24px", height: "24px", borderRadius: "12px", background: "#0A090C", color: "#F2F0F3", fontSize: "13px", fontWeight: 600, display: "flex", alignItems: "center", justifyContent: "center", padding: "0 6px", boxSizing: "border-box", fontVariantNumeric: "tabular-nums" }}
+                  >
+                    {cartCount}
+                  </span>
+                )}
               </button>
             </div>
           </div>
@@ -502,23 +601,29 @@ export default function EventDetailPage() {
           onClose={() => setShowTickets(false)}
           event={event}
           pricing={pricing}
+          onCountChange={setCartCount}
         />
       )}
+
+      <EventTermsSheet open={termsOpen} onClose={() => setTermsOpen(false)} eventTerms={event?.terms} />
 
       <ProfileSidebar
         open={sidebarOpen}
         onClose={() => setSidebarOpen(false)}
         onLoginClick={() => setAuthSheetOpen(true)}
+        refreshKey={sidebarRefreshKey}
       />
       <AuthBottomSheet
         open={authSheetOpen}
         onClose={() => setAuthSheetOpen(false)}
         onSuccess={() => {
+          // Close only the sheet; the sidebar (if open) refetches and shows the logged-in view
           setAuthSheetOpen(false);
-          setSidebarOpen(false);
-          window.location.reload();
+          setSidebarRefreshKey((k) => k + 1);
+          refreshPricing();
         }}
       />
+      <Toast message={toastMessage} visible={toastVisible} />
     </>
   );
 }

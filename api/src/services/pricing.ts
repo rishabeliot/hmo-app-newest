@@ -99,7 +99,13 @@ export async function resolvePrice(params: {
     };
   }
 
-  // 5. Fallback to event default price
+  // 5. No price for this ticket. An event with a price list sells only what is priced
+  //    (an empty cell in the admin editor means "not on sale in this stage"); an event
+  //    without one keeps the old single default price.
+  const [anyPrice] = await db.select({ id: priceMatrix.id }).from(priceMatrix).where(eq(priceMatrix.eventId, eventId)).limit(1);
+  if (anyPrice) throw new Error('This ticket is not on sale right now');
+
+  // Fallback to event default price
   const [event] = await db
     .select({ defaultTicketPrice: events.defaultTicketPrice })
     .from(events)
@@ -125,21 +131,18 @@ export async function resolvePrice(params: {
  * Returns all pricing options for an event (for frontend display).
  */
 export async function getEventPricing(eventId: string) {
-  const [event] = await db
-    .select({ defaultTicketPrice: events.defaultTicketPrice })
-    .from(events)
-    .where(eq(events.id, eventId));
-
-  if (!event) throw new Error('Event not found');
-
   const now = new Date();
 
-  const [stages, packages, types, matrix] = await Promise.all([
+  // All five reads in parallel: one round trip instead of two
+  const [[event], stages, packages, types, matrix] = await Promise.all([
+    db.select({ defaultTicketPrice: events.defaultTicketPrice }).from(events).where(eq(events.id, eventId)),
     db.select().from(ticketStages).where(eq(ticketStages.eventId, eventId)).orderBy(asc(ticketStages.sortOrder)),
     db.select().from(ticketPackages).where(eq(ticketPackages.eventId, eventId)).orderBy(asc(ticketPackages.sortOrder)),
     db.select().from(ticketTypes).where(eq(ticketTypes.eventId, eventId)).orderBy(asc(ticketTypes.sortOrder)),
     db.select().from(priceMatrix).where(eq(priceMatrix.eventId, eventId)),
   ]);
+
+  if (!event) throw new Error('Event not found');
 
   // Find currently active stage
   const currentStage = stages.find(
@@ -154,4 +157,40 @@ export async function getEventPricing(eventId: string) {
     priceMatrix: matrix,
     currentStage,
   };
+}
+
+/**
+ * Same result as resolvePrice() for every package × type combo, computed in memory from
+ * getEventPricing() data instead of 4–5 sequential queries per combo (which took ~14 s for
+ * 6 combos from India). Display only: create-order still prices via resolvePrice().
+ */
+export function resolveCurrentPrices(pricing: Awaited<ReturnType<typeof getEventPricing>>) {
+  const stageId = pricing.currentStage?.id ?? null;
+  const pkgList = pricing.packages.length > 0 ? pricing.packages : [null];
+  const typeList = pricing.types.length > 0 ? pricing.types : [null];
+
+  // With a price list, only priced combinations are on sale (see resolvePrice).
+  const hasPriceList = pricing.priceMatrix.length > 0;
+  return pkgList.flatMap((pkg) =>
+    typeList.flatMap((typ) => {
+      const packageId = pkg?.id ?? null;
+      const typeId = typ?.id ?? null;
+      const attendeeCount = pkg?.attendeeCount ?? 1;
+      const row = pricing.priceMatrix.find(
+        (m) => m.stageId === stageId && m.packageId === packageId && m.typeId === typeId
+      );
+      if (!row && hasPriceList) return [];
+      return [{
+        packageId,
+        packageName: pkg?.name ?? null,
+        /** Shown under the ticket: the package's description, else the type's. */
+        description: pkg?.description ?? typ?.description ?? null,
+        typeId,
+        typeName: typ?.name ?? null,
+        price: row ? row.price : pricing.defaultPrice * attendeeCount,
+        unitPrice: row ? Math.round(row.price / attendeeCount) : pricing.defaultPrice,
+        attendeeCount,
+      }];
+    })
+  );
 }

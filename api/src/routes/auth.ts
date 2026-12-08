@@ -1,9 +1,9 @@
 import { Router, Request, Response } from 'express';
-import jwt from 'jsonwebtoken';
 import { db, users } from '../../../lib/db';
 import { events as eventsTable, eventAllowlist } from '../../../lib/db/schema';
 import { eq, and } from 'drizzle-orm';
 import { checkRateLimit, sendOtp, verifyOtp } from '../services/otp';
+import { signCustomerToken } from '../auth/tokens';
 
 const router = Router();
 
@@ -84,13 +84,17 @@ router.post('/verify-otp', async (req: Request, res: Response): Promise<void> =>
     );
   }
 
-  const token = jwt.sign(
-    { user_id: user.id, is_admin: user.isAdmin },
-    process.env.JWT_SECRET!,
-    { expiresIn: '30d' }
-  );
+  // Identity only: roles are resolved from the DB on each request, never from the token.
+  const token = signCustomerToken(user);
 
-  res.status(200).json({ token, is_new_user: user.name === null });
+  res.status(200).json({
+    token,
+    is_new_user: user.name === null,
+    // Ask for the profile step whenever the name or the WhatsApp number is missing — not only
+    // for brand-new accounts (manual bookings and group guests create accounts without a phone).
+    needs_profile: !user.name || !user.phoneNumber,
+    name: user.name,
+  });
 });
 
 export default router;

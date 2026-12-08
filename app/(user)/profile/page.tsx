@@ -20,6 +20,7 @@ interface Booking {
   entryStatus: string;
   createdAt: string;
   event: {
+    slug?: string;
     title: string;
     eventDate: string;
     venue: string | null;
@@ -62,7 +63,7 @@ export default function ProfilePage() {
   async function handleSignOut() {
     track("signed_out");
     await fetch("/api/auth/logout", { method: "POST" });
-    router.push("/login");
+    router.push("/events");
   }
 
   if (loading) {
@@ -350,7 +351,7 @@ export default function ProfilePage() {
                     Ticket &rarr;
                   </Link>
                   <Link
-                    href={`/events/${booking.eventId}`}
+                    href={`/events/${booking.event.slug ?? booking.eventId}`}
                     style={{
                       padding: "8px 16px",
                       borderRadius: "2px",

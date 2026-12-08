@@ -5,9 +5,12 @@ import Link from "next/link";
 import { track, identify } from "@/lib/analytics";
 import ProfileSidebar from "@/app/components/ProfileSidebar";
 import AuthBottomSheet from "@/app/components/AuthBottomSheet";
+import NotifySheet, { notifyStorageKey } from "@/app/components/NotifySheet";
 
 interface Event {
   id: string;
+  /** URL slug ("hmo-365"); links use it when present. */
+  slug?: string;
   title: string;
   description: string | null;
   eventDate: string;
@@ -191,18 +194,19 @@ function VideoModal({ youtubeUrl, title, subtitle, onClose }: { youtubeUrl: stri
   );
 }
 
-function formatEventSubtitle(event: Event) {
-  const parts: string[] = [];
-  if (event.venue) parts.push(event.venue);
-  if (event.location) parts.push(event.location);
-  return parts.join(", ");
+/** A recorded set in the "Past events" list (GET /api/sets, managed in admin → Past sets). */
+interface PastSet {
+  id: string;
+  title: string;
+  subtitle: string | null;
+  youtubeUrl: string;
+  thumbnailUrl: string;
 }
 
-function PastEventRow({ event, onPlay }: { event: Event; onPlay: (event: Event) => void }) {
-  const ytId = event.youtubeUrl ? extractYouTubeId(event.youtubeUrl) : null;
+function PastEventRow({ set: event, onPlay }: { set: PastSet; onPlay: (set: PastSet) => void }) {
   const handleClick = () => {
-    track("past_event_clicked", { event_id: event.id });
-    if (event.youtubeUrl) onPlay(event);
+    track("past_set_clicked", { set_id: event.id });
+    onPlay(event);
   };
 
   return (
@@ -217,7 +221,7 @@ function PastEventRow({ event, onPlay }: { event: Event; onPlay: (event: Event) 
         background: "none",
         border: "none",
         borderBlockEnd: "1px solid rgba(255,255,255,.12)",
-        cursor: event.youtubeUrl ? "pointer" : "default",
+        cursor: "pointer",
         width: "100%",
         textAlign: "left",
         alignItems: "center",
@@ -236,7 +240,7 @@ function PastEventRow({ event, onPlay }: { event: Event; onPlay: (event: Event) 
       >
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img
-          src={ytId ? `https://img.youtube.com/vi/${ytId}/mqdefault.jpg` : (event.backgroundImageUrl ?? "")}
+          src={event.thumbnailUrl}
           alt={event.title}
           style={{
             width: "100%",
@@ -245,7 +249,7 @@ function PastEventRow({ event, onPlay }: { event: Event; onPlay: (event: Event) 
             display: "block",
           }}
         />
-        {event.youtubeUrl && (
+        {(
           <div
             style={{
               position: "absolute",
@@ -292,7 +296,7 @@ function PastEventRow({ event, onPlay }: { event: Event; onPlay: (event: Event) 
             fontVariantNumeric: "tabular-nums",
           }}
         >
-          {formatEventSubtitle(event)}
+          {event.subtitle}
         </p>
       </div>
     </button>
@@ -367,18 +371,32 @@ export default function EventsPage() {
   const [eventsData, setEventsData] = useState<EventsData | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [playingEvent, setPlayingEvent] = useState<Event | null>(null);
+  const [playingEvent, setPlayingEvent] = useState<PastSet | null>(null);
+  const [sets, setSets] = useState<PastSet[]>([]);
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [authSheetOpen, setAuthSheetOpen] = useState(false);
+  const [sidebarRefreshKey, setSidebarRefreshKey] = useState(0);
+  const [notifyOpen, setNotifyOpen] = useState(false);
+  /** Already on the general notify list (remembered on this device). */
+  const [onNotifyList, setOnNotifyList] = useState(false);
+  useEffect(() => {
+    try {
+      setOnNotifyList(localStorage.getItem(notifyStorageKey()) === "1");
+    } catch {}
+  }, []);
 
-  const load = async () => {
-    setLoading(true);
+  // `silent` refreshes data in place without swapping the page for skeletons (used after login)
+  const load = async ({ silent = false }: { silent?: boolean } = {}) => {
+    if (!silent) setLoading(true);
     setError(null);
     try {
-      const [userRes, eventsRes] = await Promise.all([
+      const [userRes, eventsRes, setsRes] = await Promise.all([
         fetch("/api/auth/me").catch(() => null),
         fetch("/api/events"),
+        fetch("/api/sets").catch(() => null),
       ]);
+      const setsData = setsRes?.ok ? ((await setsRes.json()) as { sets: PastSet[] }) : null;
+      setSets(setsData?.sets ?? []);
       const userData = userRes?.ok ? await userRes.json() : null;
       if (userData?.email) identify(userData.email);
       if (!eventsRes.ok) {
@@ -400,10 +418,8 @@ export default function EventsPage() {
   }, []);
 
   const upcoming = eventsData?.upcoming;
-  // Only show past events that have YouTube sets, sorted newest first
-  const past = (eventsData?.past ?? [])
-    .filter((e) => e.youtubeUrl)
-    .sort((a, b) => new Date(b.eventDate).getTime() - new Date(a.eventDate).getTime());
+  // "Past events" = the recorded sets, in the order set in admin → Past sets
+  const past = sets;
 
   return (
     <main
@@ -466,7 +482,7 @@ export default function EventsPage() {
             {error}
           </p>
           <button
-            onClick={load}
+            onClick={() => load()}
             style={{
               padding: "12px 28px",
               borderRadius: "2px",
@@ -600,7 +616,7 @@ export default function EventsPage() {
                   {/* CTA button */}
                   {upcoming.isBooked ? (
                     <Link
-                      href={`/events/${upcoming.id}`}
+                      href={`/events/${upcoming.slug ?? upcoming.id}`}
                       onClick={() => track("view_event_clicked", { event_id: upcoming.id })}
                       style={{
                         display: "flex",
@@ -622,7 +638,7 @@ export default function EventsPage() {
                     </Link>
                   ) : upcoming.isTicketingClosed ? (
                     <Link
-                      href={`/events/${upcoming.id}`}
+                      href={`/events/${upcoming.slug ?? upcoming.id}`}
                       onClick={() => track("view_sold_out_event_clicked", { event_id: upcoming.id })}
                       style={{
                         display: "flex",
@@ -644,7 +660,7 @@ export default function EventsPage() {
                     </Link>
                   ) : (
                     <Link
-                      href={`/events/${upcoming.id}`}
+                      href={`/events/${upcoming.slug ?? upcoming.id}`}
                       onClick={() => track("get_tickets_clicked", { event_id: upcoming.id })}
                       style={{
                         display: "flex",
@@ -668,38 +684,34 @@ export default function EventsPage() {
                 </div>
               </div>
             ) : (
-              /* No upcoming event empty state */
-              <div
-                style={{
-                  border: "1px solid rgba(255,255,255,.14)",
-                  borderRadius: "6px",
-                  padding: "60px 20px",
-                  textAlign: "center",
-                }}
-              >
-                <p
-                  style={{
-                    fontFamily: "var(--font-dm-sans)",
-                    fontSize: "11px",
-                    fontWeight: 500,
-                    letterSpacing: ".14em",
-                    textTransform: "uppercase",
-                    color: "#A29FA8",
-                    margin: "0 0 8px",
-                  }}
-                >
-                  Next event coming
+              /* Nothing on sale: "the next one is coming" + Notify me (design: isEmpty) */
+              <div style={{ border: "1px solid rgba(255,255,255,.14)", borderRadius: "6px", padding: "20px", display: "flex", flexDirection: "column", gap: "12px" }}>
+                <span style={{ fontFamily: "var(--font-dm-sans)", fontSize: "11px", letterSpacing: ".14em", textTransform: "uppercase", color: "#A29FA8" }}>
+                  Next event &middot; To be announced
+                </span>
+                <h1 style={{ margin: 0, fontFamily: "var(--font-dm-sans)", fontWeight: 800, fontSize: "40px", lineHeight: 0.9, letterSpacing: "-.02em", textTransform: "uppercase", color: "#F2F0F3" }}>
+                  The next one is coming
+                </h1>
+                <p style={{ margin: 0, fontFamily: "var(--font-dm-sans)", fontSize: "15px", lineHeight: 1.5, color: "#C8C5CD" }}>
+                  We&apos;ll tell you the moment tickets go live.
                 </p>
-                <p
-                  style={{
-                    fontFamily: "var(--font-dm-sans)",
-                    fontSize: "14px",
-                    color: "#C8C5CD",
-                    margin: 0,
-                  }}
-                >
-                  Stay tuned for updates
-                </p>
+                {onNotifyList ? (
+                  <div style={{ marginTop: "6px", height: "52px", boxSizing: "border-box", border: "1px solid rgba(91,242,155,.4)", borderRadius: "2px", display: "flex", alignItems: "center", justifyContent: "space-between", padding: "0 20px", fontFamily: "var(--font-dm-sans)", fontSize: "16px", fontWeight: 500, color: "#F2F0F3" }}>
+                    You&apos;re on the list
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#5BF29B" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+                      <path d="M5 12.5l4.5 4.5L19 7.5" />
+                    </svg>
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => { track("notify_opened", { from: "home_empty" }); setNotifyOpen(true); }}
+                    style={{ marginTop: "6px", height: "52px", border: 0, borderRadius: "2px", background: "#F2F0F3", color: "#0A090C", fontFamily: "var(--font-dm-sans)", fontSize: "16px", fontWeight: 600, display: "flex", alignItems: "center", justifyContent: "space-between", padding: "0 20px", cursor: "pointer" }}
+                  >
+                    Notify me
+                    <span style={{ fontSize: "18px" }} aria-hidden>→</span>
+                  </button>
+                )}
               </div>
             )}
           </div>
@@ -750,8 +762,8 @@ export default function EventsPage() {
 
               {/* Past event rows */}
               <div style={{ display: "flex", flexDirection: "column" }}>
-                {past.map((event) => (
-                  <PastEventRow key={event.id} event={event} onPlay={setPlayingEvent} />
+                {past.map((set) => (
+                  <PastEventRow key={set.id} set={set} onPlay={setPlayingEvent} />
                 ))}
               </div>
 
@@ -815,7 +827,7 @@ export default function EventsPage() {
               >
                 Instagram
               </a>
-              <a href="mailto:hello@hearmeout.in" style={{ color: "inherit", textDecoration: "none" }}>
+              <a href="mailto:hearmeout.work@gmail.com" style={{ color: "inherit", textDecoration: "none" }}>
                 Contact
               </a>
             </div>
@@ -835,27 +847,30 @@ export default function EventsPage() {
         </>
       )}
       {/* ── YouTube video modal ── */}
-      {playingEvent?.youtubeUrl && (
+      {playingEvent && (
         <VideoModal
           youtubeUrl={playingEvent.youtubeUrl}
           title={playingEvent.title}
-          subtitle={formatEventSubtitle(playingEvent)}
+          subtitle={playingEvent.subtitle ?? ""}
           onClose={() => setPlayingEvent(null)}
         />
       )}
 
+      <NotifySheet open={notifyOpen} onClose={() => setNotifyOpen(false)} onJoined={() => setOnNotifyList(true)} />
       <ProfileSidebar
         open={sidebarOpen}
         onClose={() => setSidebarOpen(false)}
         onLoginClick={() => setAuthSheetOpen(true)}
+        refreshKey={sidebarRefreshKey}
       />
       <AuthBottomSheet
         open={authSheetOpen}
         onClose={() => setAuthSheetOpen(false)}
         onSuccess={() => {
+          // Close only the sheet; the sidebar (if open) refetches and shows the logged-in view
           setAuthSheetOpen(false);
-          setSidebarOpen(false);
-          window.location.reload();
+          setSidebarRefreshKey((k) => k + 1);
+          load({ silent: true });
         }}
       />
     </main>

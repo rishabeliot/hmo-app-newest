@@ -8,6 +8,8 @@ import { track } from "@/lib/analytics";
 import AuthBottomSheet from "@/app/components/AuthBottomSheet";
 import PaymentLoader from "@/app/components/PaymentLoader";
 import ProfileSidebar from "@/app/components/ProfileSidebar";
+import EventTermsSheet from "@/app/components/EventTermsSheet";
+import { computeFees, type EventFeeSettings } from "@/lib/fees";
 
 interface CartItem {
   packageId: string | null;
@@ -21,11 +23,14 @@ interface CartItem {
 
 interface CartData {
   eventId: string;
+  /** The event's URL slug (carts saved before slugs have only eventId). */
+  slug?: string;
   items: CartItem[];
 }
 
 interface EventData {
   id: string;
+  slug?: string;
   title: string;
   venue: string | null;
   location: string | null;
@@ -35,6 +40,16 @@ interface EventData {
   isTicketingClosed: boolean;
   isAllowed: boolean;
   isBooked: boolean;
+  /** Event-specific terms; empty = global terms. */
+  terms?: string | null;
+  /** Admin → Page content → Age limit, e.g. "21+". */
+  ageLimit?: string | null;
+  // Fee settings (events.fee_* / gst_*); optional until every environment has migration 0001
+  feeType?: EventFeeSettings["feeType"];
+  feeValue?: number;
+  feeApplies?: EventFeeSettings["feeApplies"];
+  gstRateBp?: number;
+  gstAppliesTo?: EventFeeSettings["gstAppliesTo"];
 }
 
 declare global {
@@ -43,8 +58,8 @@ declare global {
   }
 }
 
-const CONVENIENCE_FEE_RATE = 0.05; // 5%
-const GST_ON_FEE_RATE = 0.18; // 18% GST on convenience fee
+/** Used only if the API has not returned fee settings (database without migration 0001): no fees. */
+const LEGACY_FEES: EventFeeSettings = { feeType: "none", feeValue: 0, feeApplies: "per_order", gstRateBp: 0, gstAppliesTo: "fee" };
 
 function formatDate(dateStr: string) {
   const d = new Date(dateStr);
@@ -60,18 +75,24 @@ function formatTime(dateStr: string, timeDisplay: string | null) {
 export default function CheckoutPage() {
   const params = useParams();
   const router = useRouter();
-  const eventId = params.id as string;
+  /** What's in the URL: the event's slug ("hmo-365"), or its id on old links. */
+  const routeKey = params.id as string;
 
   const [cart, setCart] = useState<CartData | null>(null);
   const [event, setEvent] = useState<EventData | null>(null);
   const [authState, setAuthState] = useState<"loading" | "authenticated" | "unauthenticated">("loading");
   const [accepted, setAccepted] = useState(false);
+  const [termsOpen, setTermsOpen] = useState(false);
   const [paying, setPaying] = useState(false);
   const [showAuthSheet, setShowAuthSheet] = useState(false);
+  /** Logged in but missing name / WhatsApp number: the sheet opens at the details step. */
+  const [profileGap, setProfileGap] = useState<{ name: string | null } | null>(null);
   const [showLoader, setShowLoader] = useState(false);
   const [groupNamesOpen, setGroupNamesOpen] = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const { message, visible, showToast } = useToast();
+  /** The event's real id (orders, analytics). Known from the cart, which is read first. */
+  const eventId = cart?.eventId ?? event?.id ?? routeKey;
 
   useEffect(() => {
     // Load cart from sessionStorage
@@ -79,46 +100,53 @@ export default function CheckoutPage() {
       const stored = sessionStorage.getItem("hmo_cart");
       if (stored) {
         const data = JSON.parse(stored) as CartData;
-        if (data.eventId === eventId && data.items?.length > 0) {
+        if ((data.eventId === routeKey || data.slug === routeKey) && data.items?.length > 0) {
           setCart(data);
         } else {
-          router.replace(`/events/${eventId}`);
+          router.replace(`/events/${routeKey}`);
           return;
         }
       } else {
-        router.replace(`/events/${eventId}`);
+        router.replace(`/events/${routeKey}`);
         return;
       }
     } catch {
-      router.replace(`/events/${eventId}`);
+      router.replace(`/events/${routeKey}`);
       return;
     }
 
     // Fetch event data + auth state
     Promise.all([
-      fetch(`/api/events/${eventId}`).then((r) => r.ok ? r.json() : null),
-      fetch("/api/auth/me").then((r) => r.ok ? "authenticated" as const : "unauthenticated" as const).catch(() => "unauthenticated" as const),
-    ]).then(([eventData, auth]) => {
+      fetch(`/api/events/${routeKey}`).then((r) => r.ok ? r.json() : null),
+      fetch("/api/auth/me").then((r) => (r.ok ? r.json() : null)).catch(() => null),
+    ]).then(([eventData, me]) => {
       setEvent(eventData);
-      setAuthState(auth);
-      track("checkout_viewed", { event_id: eventId });
+      setAuthState(me ? "authenticated" : "unauthenticated");
+      setProfileGap(me && (!me.name || !me.phoneNumber) ? { name: me.name ?? null } : null);
+      track("checkout_viewed", { event_id: eventData?.id ?? routeKey });
+      // Old id links → the readable /events/<slug>/checkout address
+      if (eventData?.slug && routeKey !== eventData.slug) {
+        window.history.replaceState(null, "", `/events/${eventData.slug}/checkout`);
+      }
     });
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [eventId]);
+  }, [routeKey]);
 
   const ticketsTotal = cart?.items.reduce((sum, item) => sum + item.price * item.quantity, 0) ?? 0;
-  const convenienceFee = Math.round(ticketsTotal * CONVENIENCE_FEE_RATE);
-  const gstOnFee = Math.round(convenienceFee * GST_ON_FEE_RATE);
-  const grandTotal = ticketsTotal + convenienceFee + gstOnFee;
-
   const totalPersons = cart?.items.reduce((sum, item) => sum + item.attendeeCount * item.quantity, 0) ?? 0;
   const totalPasses = cart?.items.reduce((sum, item) => sum + item.quantity, 0) ?? 0;
 
+  // Fee and GST come from the event's settings (admin can change or remove them).
+  const feeSettings: EventFeeSettings = event?.feeType
+    ? { feeType: event.feeType, feeValue: event.feeValue ?? 0, feeApplies: event.feeApplies ?? "per_order", gstRateBp: event.gstRateBp ?? 0, gstAppliesTo: event.gstAppliesTo ?? "fee" }
+    : LEGACY_FEES;
+  const { fee: convenienceFee, gst: gstOnFee, total: grandTotal } = computeFees(ticketsTotal, totalPasses, feeSettings);
+
   const fetchEvent = useCallback(async () => {
-    const res = await fetch(`/api/events/${eventId}`);
+    const res = await fetch(`/api/events/${routeKey}`);
     if (!res.ok) return null;
     return res.json();
-  }, [eventId]);
+  }, [routeKey]);
 
   async function handleAuthSuccess(_isNewUser: boolean, _email: string) {
     setShowAuthSheet(false);
@@ -126,6 +154,7 @@ export default function CheckoutPage() {
     const updated = await fetchEvent();
     setEvent(updated);
     setAuthState("authenticated");
+    setProfileGap(null);
   }
 
   async function handlePay() {
@@ -133,7 +162,7 @@ export default function CheckoutPage() {
       showToast("Please accept terms first");
       return;
     }
-    if (authState !== "authenticated") {
+    if (authState !== "authenticated" || profileGap) {
       setShowAuthSheet(true);
       return;
     }
@@ -154,6 +183,13 @@ export default function CheckoutPage() {
         body: JSON.stringify({ event_id: eventId, items }),
       });
       const orderData = await orderRes.json();
+
+      if (orderRes.status === 409 && orderData.code === "profile_incomplete") {
+        setProfileGap({ name: null });
+        setShowAuthSheet(true);
+        setPaying(false);
+        return;
+      }
 
       if (orderRes.status === 409 && orderData.ticket_id) {
         router.push(`/tickets/${orderData.ticket_id}`);
@@ -481,8 +517,8 @@ export default function CheckoutPage() {
             label={`Tickets \u00B7 ${totalPasses} ${totalPasses === 1 ? "pass" : "passes"} \u00B7 ${totalPersons} ${totalPersons === 1 ? "person" : "people"}`}
             amount={ticketsTotal}
           />
-          <PriceRow label="Convenience fee" amount={convenienceFee} />
-          <PriceRow label="GST on fee \u00B7 18%" amount={gstOnFee} />
+          {convenienceFee > 0 && <PriceRow label="Convenience fee" amount={convenienceFee} />}
+          {gstOnFee > 0 && <PriceRow label="GST" amount={gstOnFee} />}
           <div style={{ height: "1px", background: "rgba(255,255,255,.12)", margin: "12px 0" }} />
           <div
             style={{
@@ -517,49 +553,8 @@ export default function CheckoutPage() {
         {/* Divider */}
         <div style={{ height: "1px", background: "rgba(255,255,255,.12)", margin: "24px 20px 0" }} />
 
-        {/* Buyer section */}
+        {/* Group names, terms and delivery note */}
         <div style={{ padding: "20px" }}>
-          <p
-            style={{
-              fontFamily: "var(--font-dm-sans)",
-              fontSize: "11px",
-              fontWeight: 400,
-              color: "#A29FA8",
-              letterSpacing: "0.14em",
-              textTransform: "uppercase",
-              margin: "0 0 12px",
-            }}
-          >
-            Buyer
-          </p>
-          {authState === "authenticated" ? (
-            <p
-              style={{
-                fontFamily: "var(--font-dm-sans)",
-                fontSize: "14px",
-                fontWeight: 400,
-                color: "#C8C5CD",
-                margin: "0 0 20px",
-                lineHeight: 1.5,
-              }}
-            >
-              Ticket will be sent to your email and WhatsApp.
-            </p>
-          ) : (
-            <p
-              style={{
-                fontFamily: "var(--font-dm-sans)",
-                fontSize: "14px",
-                fontWeight: 400,
-                color: "#C8C5CD",
-                margin: "0 0 20px",
-                lineHeight: 1.5,
-              }}
-            >
-              {"You'll confirm your email with a code when you pay. Your cart stays as it is."}
-            </p>
-          )}
-
           {/* Group names accordion */}
           {totalPersons > 1 && (
             <div style={{ marginBottom: "20px" }}>
@@ -667,9 +662,45 @@ export default function CheckoutPage() {
               }}
               onClick={() => { if (!accepted) track("terms_accepted"); setAccepted(!accepted); }}
             >
-              I agree to the event terms. Tickets are non-refundable. Entry is 21+ with ID.
+              I agree to the{" "}
+              <span
+                role="link"
+                tabIndex={0}
+                onClick={(e) => { e.stopPropagation(); track("event_terms_opened", { event_id: eventId, from: "checkout" }); setTermsOpen(true); }}
+                onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); e.stopPropagation(); setTermsOpen(true); } }}
+                style={{ color: "#F2F0F3", textDecoration: "underline", textUnderlineOffset: "3px", textDecorationColor: "rgba(242,240,243,.5)", cursor: "pointer" }}
+              >
+                event terms
+              </span>
+              . Tickets are non-refundable. Entry is {event?.ageLimit?.trim() || "21+"} with ID.
             </span>
           </div>
+
+          {/* Where the ticket goes (logged in) / how login works at payment (logged out) */}
+          <p
+            style={{
+              display: "flex",
+              alignItems: "flex-start",
+              gap: "10px",
+              margin: "16px 0 0",
+              fontFamily: "var(--font-dm-sans)",
+              fontSize: "13px",
+              fontWeight: 400,
+              lineHeight: 1.5,
+              color: "#A29FA8",
+            }}
+          >
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden style={{ flexShrink: 0, marginTop: "2px" }}>
+              <circle cx="12" cy="12" r="10" />
+              <line x1="12" y1="7" x2="12" y2="13" />
+              <line x1="12" y1="17" x2="12.01" y2="17" />
+            </svg>
+            <span>
+              {authState === "authenticated"
+                ? "Ticket will be sent to your email and WhatsApp."
+                : "You'll confirm your email with a code when you pay. Your cart stays as it is."}
+            </span>
+          </p>
         </div>
       </main>
 
@@ -747,7 +778,11 @@ export default function CheckoutPage() {
               const res = await fetch("/api/tickets/dev-confirm", {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ event_id: eventId }),
+                // Same cart as the Pay button (local testing only; the API refuses this in production)
+                body: JSON.stringify({
+                  event_id: eventId,
+                  items: (cart?.items ?? []).map((item) => ({ package_id: item.packageId, type_id: item.typeId, quantity: item.quantity })),
+                }),
               });
               const data = await res.json();
               if (res.ok) {
@@ -783,7 +818,9 @@ export default function CheckoutPage() {
         open={showAuthSheet}
         onClose={() => setShowAuthSheet(false)}
         onSuccess={handleAuthSuccess}
+        completeProfile={profileGap}
       />
+      <EventTermsSheet open={termsOpen} onClose={() => setTermsOpen(false)} eventTerms={event?.terms} />
       <Toast message={message} visible={visible} />
     </>
   );

@@ -20,6 +20,7 @@ interface Booking {
   entryStatus: string;
   createdAt: string;
   event: {
+    slug?: string;
     title: string;
     eventDate: string;
     venue: string | null;
@@ -31,6 +32,8 @@ export interface ProfileSidebarProps {
   open: boolean;
   onClose: () => void;
   onLoginClick: () => void;
+  /** Bump after a login/logout to refetch the user and bookings while the sidebar stays open. */
+  refreshKey?: number;
 }
 
 function formatDate(dateStr: string) {
@@ -41,7 +44,7 @@ function formatDob(dateStr: string) {
   return new Date(dateStr).toLocaleDateString("en-IN", { day: "2-digit", month: "2-digit", year: "numeric" });
 }
 
-export default function ProfileSidebar({ open, onClose, onLoginClick }: ProfileSidebarProps) {
+export default function ProfileSidebar({ open, onClose, onLoginClick, refreshKey = 0 }: ProfileSidebarProps) {
   const [user, setUser] = useState<User | null>(null);
   const [bookings, setBookings] = useState<Booking[]>([]);
   const [loading, setLoading] = useState(true);
@@ -67,7 +70,7 @@ export default function ProfileSidebar({ open, onClose, onLoginClick }: ProfileS
       }
       setLoading(false);
     });
-  }, [open]);
+  }, [open, refreshKey]);
 
   const now = new Date();
   const upcoming = bookings.filter((b) => new Date(b.event.eventDate) >= now);
@@ -383,7 +386,7 @@ export default function ProfileSidebar({ open, onClose, onLoginClick }: ProfileS
                               </Link>
                             ) : (
                               <Link
-                                href={`/events/${booking.eventId}`}
+                                href={`/events/${booking.event.slug ?? booking.eventId}`}
                                 onClick={onClose}
                                 style={{
                                   padding: "6px 12px",
