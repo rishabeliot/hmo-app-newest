@@ -820,7 +820,7 @@ export default function EventsPage() {
               }}
             >
               <a
-                href="https://www.instagram.com/hearmeoutcollective"
+                href="https://www.instagram.com/hearmeout.collective/"
                 target="_blank"
                 rel="noopener noreferrer"
                 style={{ color: "inherit", textDecoration: "none" }}
