@@ -1,6 +1,10 @@
 import { Resend } from 'resend';
 export const resend = new Resend(process.env.RESEND_API_KEY!);
 
+function escapeHtml(s: string): string {
+  return s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]!));
+}
+
 export async function sendTicketConfirmation(
   email: string,
   name: string | null,
@@ -21,13 +25,13 @@ export async function sendTicketConfirmation(
 <body style="margin:0;padding:0;background:#fff;font-family:sans-serif;color:#000;">
   <table width="100%" cellpadding="0" cellspacing="0" style="max-width:480px;margin:0 auto;padding:40px 24px;">
     <tr><td>
-      <p style="font-size:28px;font-weight:700;margin:0 0 4px;">${name ? `Hey ${name},` : 'Hey,'}</p>
+      <p style="font-size:28px;font-weight:700;margin:0 0 4px;">${name ? `Hey ${escapeHtml(name)},` : 'Hey,'}</p>
       <p style="font-size:16px;font-weight:400;margin:0 0 32px;color:black;">You're in. Here's your ticket.</p>
 
       <p style="font-size:14px;margin:0 0 4px;color:black;text-transform:uppercase;letter-spacing:0.08em;">Event</p>
-      <p style="font-size:18px;font-weight:600;margin:0 0 4px;">${eventTitle}</p>
+      <p style="font-size:18px;font-weight:600;margin:0 0 4px;">${escapeHtml(eventTitle)}</p>
       <p style="font-size:14px;color:black;margin:0 0 32px;">${formatted}</p>
-      ${mapsUrl ? `<a href="${mapsUrl}" target="_blank" style="font-size:14px;color:#000;margin:0 0 32px;display:inline-block;text-decoration:underline;">📍 Venue location</a>` : ''}
+      ${mapsUrl ? `<a href="${escapeHtml(mapsUrl)}" target="_blank" style="font-size:14px;color:#000;margin:0 0 32px;display:inline-block;text-decoration:underline;">📍 Venue location</a>` : ''}
 
       <p style="font-size:13px;color:black;margin:0 0 3px;">Your entry QR code — present this at the venue:</p>
       <img src="cid:qr-code" width="220" height="220" alt="Entry QR" style="display:block;border-radius:8px;" />
@@ -43,7 +47,7 @@ export async function sendTicketConfirmation(
   await resend.emails.send({
     from: process.env.EMAIL_FROM!,
     to: email,
-    subject: `You're in! ${eventTitle} - Hear Me Out`,
+    subject: `You're in! ${escapeHtml(eventTitle)} - Hear Me Out`,
     html,
     attachments: [
       {
@@ -74,16 +78,16 @@ export async function sendWaitlistInvite(
 <body style="margin:0;padding:0;background:#000;font-family:sans-serif;color:#fff;">
   <table width="100%" cellpadding="0" cellspacing="0" style="max-width:480px;margin:0 auto;padding:40px 24px;">
     <tr><td>
-      <p style="font-size:28px;font-weight:700;margin:0 0 4px;">${name ? `Hey ${name},` : 'Hey,'}</p>
+      <p style="font-size:28px;font-weight:700;margin:0 0 4px;">${name ? `Hey ${escapeHtml(name)},` : 'Hey,'}</p>
       <p style="font-size:16px;font-weight:400;margin:0 0 32px;color:rgba(255,255,255,0.7);">You've been invited to buy a ticket.</p>
 
       <p style="font-size:14px;margin:0 0 4px;color:rgba(255,255,255,0.5);text-transform:uppercase;letter-spacing:0.08em;">Event</p>
-      <p style="font-size:18px;font-weight:600;margin:0 0 4px;">${eventTitle}</p>
+      <p style="font-size:18px;font-weight:600;margin:0 0 4px;">${escapeHtml(eventTitle)}</p>
       <p style="font-size:14px;color:rgba(255,255,255,0.7);margin:0 0 32px;">${formatted}</p>
 
       <p style="font-size:14px;color:rgba(255,255,255,0.7);margin:0 0 24px;">Log in to secure your spot before it's gone.</p>
 
-      <a href="${appUrl}/login" style="display:inline-block;padding:14px 28px;background:rgba(255,255,255,0.12);border:1px solid rgba(255,255,255,0.25);border-radius:40px;color:#fff;text-decoration:none;font-size:15px;font-weight:600;">
+      <a href="${escapeHtml(appUrl)}/login" style="display:inline-block;padding:14px 28px;background:rgba(255,255,255,0.12);border:1px solid rgba(255,255,255,0.25);border-radius:40px;color:#fff;text-decoration:none;font-size:15px;font-weight:600;">
         Get my ticket
       </a>
 
@@ -96,13 +100,9 @@ export async function sendWaitlistInvite(
   await resend.emails.send({
     from: process.env.EMAIL_FROM!,
     to: email,
-    subject: `Now available to you — grab your ticket for ${eventTitle}`,
+    subject: `Now available to you — grab your ticket for ${escapeHtml(eventTitle)}`,
     html,
   });
-}
-
-function escapeHtml(s: string): string {
-  return s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]!));
 }
 
 export async function sendStaffOtpEmail(email: string, otp: string): Promise<void> {

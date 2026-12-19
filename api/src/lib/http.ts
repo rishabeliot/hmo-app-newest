@@ -31,7 +31,7 @@ export function errorHandler(err: unknown, _req: Request, res: Response, _next: 
     res.status(400).json({ error: 'Malformed JSON body', code: 'bad_request' });
     return;
   }
-  console.error('[api] unhandled error', err);
+  console.error('[api] unhandled error', err instanceof Error ? err.message : err);
   res.status(500).json({ error: 'Internal server error', code: 'internal' });
 }
 

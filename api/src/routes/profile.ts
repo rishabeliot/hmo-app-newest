@@ -1,6 +1,6 @@
 import { Router, Request, Response } from 'express';
 import { db, users } from '../../../lib/db';
-import { eq } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 import { requireAuth } from '../middleware/auth';
 
 const router = Router();
@@ -67,7 +67,13 @@ router.post('/complete-profile', requireAuth, async (req: Request, res: Response
     .update(users)
     .set(updates)
     .where(eq(users.id, req.user!.user_id))
-    .returning();
+    .returning({
+      id: users.id,
+      email: users.email,
+      name: users.name,
+      phoneNumber: users.phoneNumber,
+      dateOfBirth: users.dateOfBirth,
+    });
 
   if (!updatedUser) {
     res.status(404).json({ error: 'User not found' });
@@ -75,6 +81,15 @@ router.post('/complete-profile', requireAuth, async (req: Request, res: Response
   }
 
   res.status(200).json({ user: updatedUser });
+});
+
+// POST /auth/logout — bump tokenVersion so the JWT is no longer valid server-side.
+router.post('/logout', requireAuth, async (req: Request, res: Response): Promise<void> => {
+  await db
+    .update(users)
+    .set({ tokenVersion: sql`${users.tokenVersion} + 1` })
+    .where(eq(users.id, req.user!.user_id));
+  res.json({ ok: true });
 });
 
 export default router;

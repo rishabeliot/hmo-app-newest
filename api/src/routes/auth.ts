@@ -29,7 +29,7 @@ router.post('/send-otp', async (req: Request, res: Response): Promise<void> => {
     await sendOtp(normalised);
     res.status(200).json({ message: 'OTP sent' });
   } catch (err) {
-    console.error('[send-otp] Resend error:', err);
+    console.error('[send-otp] Resend error:', err instanceof Error ? err.message : err);
     res.status(500).json({ error: 'Failed to send OTP' });
   }
 });
@@ -44,6 +44,11 @@ router.post('/verify-otp', async (req: Request, res: Response): Promise<void> =>
 
   if (!otp || typeof otp !== 'string') {
     res.status(400).json({ error: 'otp is required' });
+    return;
+  }
+
+  if (!/^\d{6}$/.test(otp)) {
+    res.status(400).json({ error: 'otp must be a 6-digit code' });
     return;
   }
 

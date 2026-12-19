@@ -198,8 +198,8 @@ router.post('/create-order', requireAuth, async (req: Request, res: Response): P
     ticket_count: responseItems[0]?.ticket_count ?? 1,
   });
   } catch (err) {
-    console.error('[create-order]', err);
-    res.status(500).json({ error: String(err instanceof Error ? err.message : err) });
+    console.error('[create-order]', err instanceof Error ? err.message : err);
+    res.status(500).json({ error: 'Something went wrong' });
   }
 });
 
@@ -231,8 +231,8 @@ router.post('/confirm', requireAuth, async (req: Request, res: Response): Promis
   }
   res.status(200).json({ ticket_id: result.primary.id, package_purchase_id: result.primary.packagePurchaseId });
   } catch (err) {
-    console.error('[confirm]', err);
-    res.status(500).json({ error: String(err instanceof Error ? err.message : err) });
+    console.error('[confirm]', err instanceof Error ? err.message : err);
+    res.status(500).json({ error: 'Something went wrong' });
   }
 });
 
@@ -270,8 +270,8 @@ router.post('/dev-confirm', requireAuth, async (req: Request, res: Response): Pr
     }
     res.status(200).json({ ticket_id: result.primary.id, package_purchase_id: result.primary.packagePurchaseId });
   } catch (err) {
-    console.error('[dev-confirm]', err);
-    res.status(500).json({ error: String(err instanceof Error ? err.message : err) });
+    console.error('[dev-confirm]', err instanceof Error ? err.message : err);
+    res.status(500).json({ error: 'Something went wrong' });
   }
 });
 
@@ -299,8 +299,8 @@ router.get('/', requireAuth, async (req: Request, res: Response): Promise<void> 
       .where(and(eq(tickets.userId, userId), eq(tickets.bookingStatus, 'confirmed')));
     res.json(userTickets);
   } catch (err) {
-    console.error('[GET /tickets]', err);
-    res.status(500).json({ error: String(err instanceof Error ? err.message : err) });
+    console.error('[GET /tickets]', err instanceof Error ? err.message : err);
+    res.status(500).json({ error: 'Something went wrong' });
   }
 });
 
@@ -373,8 +373,8 @@ router.get('/package/:packagePurchaseId', requireAuth, async (req: Request, res:
 
     res.json({ tickets: enriched });
   } catch (err) {
-    console.error('[GET /tickets/package/:id]', err);
-    res.status(500).json({ error: String(err instanceof Error ? err.message : err) });
+    console.error('[GET /tickets/package/:id]', err instanceof Error ? err.message : err);
+    res.status(500).json({ error: 'Something went wrong' });
   }
 });
 

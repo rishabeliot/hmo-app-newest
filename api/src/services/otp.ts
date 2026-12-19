@@ -44,13 +44,11 @@ async function verify(ns: Namespace, email: string, otp: string): Promise<boolea
     await redis.del(key, `${KEYS[ns].code}_attempts:${email}`);
     return true;
   }
-  if (ns === 'staff') {
-    // Staff codes unlock PII and admin actions: cap guesses per code.
-    const attemptsKey = `${KEYS[ns].code}_attempts:${email}`;
-    const attempts = await redis.incr(attemptsKey);
-    if (attempts === 1) await redis.expire(attemptsKey, OTP_TTL_SECONDS);
-    if (attempts >= MAX_VERIFY_ATTEMPTS) await redis.del(key);
-  }
+  // Cap wrong guesses per issued code — discard the code after too many attempts.
+  const attemptsKey = `${KEYS[ns].code}_attempts:${email}`;
+  const attempts = await redis.incr(attemptsKey);
+  if (attempts === 1) await redis.expire(attemptsKey, OTP_TTL_SECONDS);
+  if (attempts >= MAX_VERIFY_ATTEMPTS) await redis.del(key);
   return false;
 }
 

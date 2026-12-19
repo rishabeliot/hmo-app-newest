@@ -61,9 +61,10 @@ router.get('/', optionalAuth, async (req: Request, res: Response): Promise<void>
   const allowlistByEvent = new Map(allowlistRows.map((r) => [r.eventId, r]));
 
   const eventsWithFlags = allEvents.map((event) => {
+    const { razorpayItemId: _, ...publicEvent } = event;
     const row = allowlistByEvent.get(event.id);
     return {
-      ...event,
+      ...publicEvent,
       isAllowed: !!row,
       isBooked: row?.bookingStatus === 'Booked',
       ticketPrice: row?.ticketPrice ?? null,
@@ -90,8 +91,8 @@ router.get('/', optionalAuth, async (req: Request, res: Response): Promise<void>
 
   res.json({ upcoming, past });
   } catch (err) {
-    console.error('[GET /events]', err);
-    res.status(500).json({ error: String(err instanceof Error ? err.message : err) });
+    console.error('[GET /events]', err instanceof Error ? err.message : err);
+    res.status(500).json({ error: 'Something went wrong' });
   }
 });
 
@@ -116,10 +117,11 @@ router.get('/:id', optionalAuth, async (req: Request, res: Response): Promise<vo
       isBooked = userRow?.bookingStatus === 'Booked';
     }
 
-    res.json({ ...event, isAllowed, isBooked });
+    const { razorpayItemId: _, ...publicEvent } = event;
+    res.json({ ...publicEvent, isAllowed, isBooked });
   } catch (err) {
-    console.error('[GET /events/:id]', err);
-    res.status(500).json({ error: String(err instanceof Error ? err.message : err) });
+    console.error('[GET /events/:id]', err instanceof Error ? err.message : err);
+    res.status(500).json({ error: 'Something went wrong' });
   }
 });
 
@@ -145,8 +147,8 @@ router.get('/:id/pricing', optionalAuth, async (req: Request, res: Response): Pr
       currentPrices,
     });
   } catch (err) {
-    console.error('[GET /events/:id/pricing]', err);
-    res.status(500).json({ error: String(err instanceof Error ? err.message : err) });
+    console.error('[GET /events/:id/pricing]', err instanceof Error ? err.message : err);
+    res.status(500).json({ error: 'Something went wrong' });
   }
 });
 

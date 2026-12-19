@@ -20,6 +20,10 @@ import { requireStaff } from './middleware/auth';
 import { errorHandler } from './lib/http';
 
 export function createApp() {
+  if (process.env.NODE_ENV === 'production' && !process.env.CORS_ORIGIN) {
+    throw new Error('CORS_ORIGIN must be set in production');
+  }
+
   const app = express();
   app.disable('x-powered-by');
 

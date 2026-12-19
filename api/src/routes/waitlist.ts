@@ -2,20 +2,47 @@ import { Router, Request, Response } from 'express';
 import { db } from '../../../lib/db';
 import { waitlist } from '../../../lib/db/schema';
 import { and, eq, isNull, sql } from 'drizzle-orm';
+import redis from '../services/redis';
 
 const router = Router();
 
+const WAITLIST_RL_MAX = 5;
+const WAITLIST_RL_WINDOW = 3600; // 1 hour
+
 router.post('/', async (req: Request, res: Response): Promise<void> => {
   try {
-    const { name, ig_handle, email, event_id } = req.body;
-
-    if (!name) {
-      res.status(400).json({ error: 'Name is required' });
+    // IP-based rate limit: 5 submissions per IP per hour
+    const ip = req.ip ?? req.socket.remoteAddress ?? 'unknown';
+    const rlKey = `waitlist_rl:${ip}`;
+    const count = await redis.incr(rlKey);
+    if (count === 1) await redis.expire(rlKey, WAITLIST_RL_WINDOW);
+    if (count > WAITLIST_RL_MAX) {
+      res.status(429).json({ error: 'Too many submissions. Please try again later.' });
       return;
     }
 
-    if (!email) {
+    const { name, ig_handle, email, event_id } = req.body;
+
+    if (!name || typeof name !== 'string' || name.trim().length === 0) {
+      res.status(400).json({ error: 'Name is required' });
+      return;
+    }
+    if (name.length > 200) {
+      res.status(400).json({ error: 'Name is too long' });
+      return;
+    }
+
+    if (!email || typeof email !== 'string' || email.trim().length === 0) {
       res.status(400).json({ error: 'Email is required' });
+      return;
+    }
+    if (email.length > 320) {
+      res.status(400).json({ error: 'Email is too long' });
+      return;
+    }
+
+    if (ig_handle && typeof ig_handle === 'string' && ig_handle.length > 100) {
+      res.status(400).json({ error: 'Instagram handle is too long' });
       return;
     }
 
@@ -63,8 +90,8 @@ router.post('/', async (req: Request, res: Response): Promise<void> => {
 
     res.status(200).json({ ok: true });
   } catch (err: unknown) {
-    const message = err instanceof Error ? err.message : 'Unknown error';
-    res.status(500).json({ error: message });
+    console.error('[POST /waitlist]', err instanceof Error ? err.message : err);
+    res.status(500).json({ error: 'Something went wrong' });
   }
 });
 

@@ -89,11 +89,18 @@ const COUNTRIES = [
 function CompleteProfileForm() {
   const searchParams = useSearchParams();
   const router = useRouter();
-  const email = searchParams.get("email") ?? "";
+  const [email, setEmail] = useState("");
   const redirectTo = (() => {
     const r = searchParams.get("redirect");
     return r?.startsWith("/") ? r : "/events";
   })();
+
+  useEffect(() => {
+    fetch("/api/auth/me")
+      .then((r) => r.json())
+      .then((u) => { if (u?.email) setEmail(u.email); })
+      .catch(() => {});
+  }, []);
 
   const {
     register,
@@ -119,7 +126,6 @@ function CompleteProfileForm() {
         name: data.name,
         phone_number: countryCode + data.phone_number,
         ...(data.date_of_birth ? { date_of_birth: data.date_of_birth } : {}),
-        email,
       }),
     });
 

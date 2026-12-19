@@ -239,7 +239,7 @@ export default function TicketPage() {
 
   async function handleAuthSuccess(isNewUser: boolean, email: string) {
     if (isNewUser) {
-      router.push(`/complete-profile?email=${encodeURIComponent(email)}&redirect=/events/${id}/ticket`);
+      router.push(`/complete-profile?redirect=/events/${id}/ticket`);
       return;
     }
     setShowAuthSheet(false);

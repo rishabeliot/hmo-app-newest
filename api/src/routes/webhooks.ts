@@ -40,7 +40,7 @@ router.post('/razorpay', async (req: Request, res: Response): Promise<void> => {
     }
     res.status(200).json({ received: true });
   } catch (err) {
-    console.error('[webhooks/razorpay]', err);
+    console.error('[webhooks/razorpay]', err instanceof Error ? err.message : err);
     // 500 so Razorpay retries.
     res.status(500).json({ error: 'Webhook processing failed' });
   }
