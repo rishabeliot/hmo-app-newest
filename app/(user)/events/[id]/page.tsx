@@ -8,6 +8,7 @@ import ProfileSidebar from "@/app/components/ProfileSidebar";
 import AuthBottomSheet from "@/app/components/AuthBottomSheet";
 import { Toast, useToast } from "@/app/components/Toast";
 import EventTermsSheet from "@/app/components/EventTermsSheet";
+import VenueRow from "@/app/components/VenueRow";
 import { extrasLabel, type EventFeeSettings } from "@/lib/fees";
 
 interface Event {
@@ -137,30 +138,6 @@ export default function EventDetailPage() {
   const [sidebarRefreshKey, setSidebarRefreshKey] = useState(0);
   const { message: toastMessage, visible: toastVisible, showToast } = useToast();
 
-  /** Copies the venue address (or, without one, the map link). */
-  async function copyVenue(text: string, what: "address" | "map link") {
-    track(what === "address" ? "venue_address_copied" : "venue_map_link_copied", { event_id: id });
-    const url = text;
-    try {
-      // navigator.clipboard needs a secure context; phones on a LAN IP (http://) don't have one
-      if (navigator.clipboard && window.isSecureContext) {
-        await navigator.clipboard.writeText(url);
-      } else {
-        const ta = document.createElement("textarea");
-        ta.value = url;
-        ta.style.position = "fixed";
-        ta.style.opacity = "0";
-        document.body.appendChild(ta);
-        ta.select();
-        document.execCommand("copy");
-        document.body.removeChild(ta);
-      }
-      showToast(what === "address" ? "Address copied" : "Map link copied");
-    } catch {
-      showToast(`Couldn't copy the ${what}`);
-    }
-  }
-
   useEffect(() => {
     track("event_detail_viewed", { event_id: id });
 
@@ -211,10 +188,11 @@ export default function EventDetailPage() {
           fontFamily: "var(--font-dm-sans)",
         }}
       >
-        <main style={{ paddingBottom: "120px" }}>
+        <main style={{ paddingBottom: "calc(120px + env(safe-area-inset-bottom))" }}>
           {/* ── Hero image ── */}
           {event?.backgroundImageUrl ? (
             <div style={{ position: "relative", width: "100%", aspectRatio: "1080/1351", overflow: "hidden" }}>
+              {/* Portrait poster, always full width at its fixed 1080×1351 shape */}
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img
                 src={event.backgroundImageUrl}
@@ -224,7 +202,7 @@ export default function EventDetailPage() {
                   inset: 0,
                   width: "100%",
                   height: "100%",
-                  objectFit: "fill",
+                  objectFit: "cover",
                   display: "block",
                 }}
               />
@@ -282,7 +260,7 @@ export default function EventDetailPage() {
               <div style={{ width: "60%", height: "32px", background: "rgba(255,255,255,.07)", borderRadius: "2px" }} />
             </div>
           ) : event ? (
-            <div style={{ padding: "18px 20px 0", display: "flex", flexDirection: "column", gap: "16px" }}>
+            <div style={{ padding: "14px 20px 0", display: "flex", flexDirection: "column", gap: "12px" }}>
               {/* ── Status badge ── */}
               {!event.isTicketingClosed && event.isUpcoming && (
                 <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
@@ -295,7 +273,7 @@ export default function EventDetailPage() {
               <h1
                 style={{
                   fontFamily: "var(--font-dm-sans)",
-                  fontSize: "44px",
+                  fontSize: "clamp(34px, 11vw, 44px)",
                   fontWeight: 700,
                   lineHeight: 0.9,
                   letterSpacing: "-0.02em",
@@ -320,78 +298,14 @@ export default function EventDetailPage() {
                   <span style={{ fontSize: "15px", fontWeight: 500, color: "#F2F0F3" }}>{formatTime(event.eventDate, event.timeDisplay)}</span>
                 </div>
                 {/* Venue — full width */}
-                <div
-                  style={{
-                    gridColumn: "1 / -1",
-                    padding: "12px 0",
-                    display: "flex",
-                    alignItems: "flex-end",
-                    justifyContent: "space-between",
-                    gap: "12px",
-                    borderBottom: BORDER,
-                  }}
-                >
-                  <div style={{ display: "flex", flexDirection: "column", gap: "5px" }}>
-                    <span style={LABEL}>Venue</span>
-                    <span style={{ fontSize: "15px", fontWeight: 500, color: "#F2F0F3" }}>
-                      {[event.venue, event.location].filter(Boolean).join(", ")}
-                    </span>
-                    {event.address && (
-                      <span style={{ fontSize: "13px", lineHeight: 1.45, color: "#A29FA8" }}>{event.address}</span>
-                    )}
-                  </div>
-                  {(event.mapsUrl || event.address) && (
-                    <div style={{ display: "flex", alignItems: "center", flexShrink: 0, marginBottom: "-12px" }}>
-                      {/* Copy map link */}
-                      <button
-                        onClick={() => (event.address ? copyVenue(event.address, "address") : copyVenue(event.mapsUrl!, "map link"))}
-                        aria-label={event.address ? "Copy address" : "Copy map link"}
-                        style={{
-                          width: "44px",
-                          height: "44px",
-                          background: "none",
-                          border: "none",
-                          color: "rgba(242,240,243,.7)",
-                          cursor: "pointer",
-                          display: "flex",
-                          alignItems: "center",
-                          justifyContent: "center",
-                        }}
-                      >
-                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-                          <rect x="9" y="9" width="13" height="13" rx="2" />
-                          <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
-                        </svg>
-                      </button>
-                      {/* Open in Maps (only with a map link) */}
-                      {event.mapsUrl && (
-                      <a
-                        href={event.mapsUrl}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        onClick={() => track("venue_map_opened", { event_id: id })}
-                        style={{
-                          minHeight: "44px",
-                          display: "flex",
-                          alignItems: "center",
-                          gap: "4px",
-                          fontSize: "14px",
-                          fontWeight: 500,
-                          color: "#F2F0F3",
-                          textDecoration: "underline",
-                          textUnderlineOffset: "3px",
-                          textDecorationColor: "rgba(242,240,243,.35)",
-                        }}
-                      >
-                        Map
-                        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-                          <path d="M7 17 17 7" />
-                          <path d="M8 7h9v9" />
-                        </svg>
-                      </a>
-                      )}
-                    </div>
-                  )}
+                <div style={{ gridColumn: "1 / -1" }}>
+                  <VenueRow
+                    venue={[event.venue, event.location].filter(Boolean).join(", ")}
+                    address={event.address}
+                    mapsUrl={event.mapsUrl}
+                    eventId={id}
+                    onMessage={showToast}
+                  />
                 </div>
               </div>
 

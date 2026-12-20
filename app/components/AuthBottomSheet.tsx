@@ -267,7 +267,7 @@ export default function AuthBottomSheet({ open, onClose, onSuccess, completeProf
     border: "1px solid rgba(255,255,255,.15)",
     borderRadius: "2px",
     color: "#F2F0F3",
-    fontSize: "15px",
+    fontSize: "16px", // under 16px makes iOS Safari zoom in on focus
     fontFamily: "var(--font-dm-sans)",
     outline: "none",
     padding: "0 16px",

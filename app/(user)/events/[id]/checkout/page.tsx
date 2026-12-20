@@ -560,7 +560,18 @@ export default function CheckoutPage() {
             <div style={{ marginBottom: "20px" }}>
               <button
                 type="button"
-                onClick={() => setGroupNamesOpen(!groupNamesOpen)}
+                onClick={() => {
+                  const closing = groupNamesOpen;
+                  setGroupNamesOpen(!groupNamesOpen);
+                  // iOS Safari leaves the page scrolled past its new end after content shrinks
+                  // (a blank gap until the next touch), so clamp the scroll after collapsing.
+                  if (closing) {
+                    requestAnimationFrame(() => {
+                      const max = document.documentElement.scrollHeight - window.innerHeight;
+                      if (window.scrollY > max) window.scrollTo(0, Math.max(0, max));
+                    });
+                  }
+                }}
                 style={{
                   display: "flex",
                   alignItems: "center",

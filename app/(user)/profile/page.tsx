@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
+import { HOME_CACHE_KEY } from "@/app/components/homeCache";
 import { track } from "@/lib/analytics";
 
 interface User {
@@ -63,6 +64,9 @@ export default function ProfilePage() {
   async function handleSignOut() {
     track("signed_out");
     await fetch("/api/auth/logout", { method: "POST" });
+    try {
+      localStorage.removeItem(HOME_CACHE_KEY);
+    } catch {}
     router.push("/events");
   }
 
@@ -349,24 +353,6 @@ export default function ProfilePage() {
                     }}
                   >
                     Ticket &rarr;
-                  </Link>
-                  <Link
-                    href={`/events/${booking.event.slug ?? booking.eventId}`}
-                    style={{
-                      padding: "8px 16px",
-                      borderRadius: "2px",
-                      background: "transparent",
-                      border: "1px solid rgba(255,255,255,.12)",
-                      color: "#F2F0F3",
-                      fontFamily: "var(--font-dm-sans)",
-                      fontSize: "13px",
-                      fontWeight: 500,
-                      textDecoration: "none",
-                      display: "inline-flex",
-                      alignItems: "center",
-                    }}
-                  >
-                    Buy again
                   </Link>
                 </div>
               </div>

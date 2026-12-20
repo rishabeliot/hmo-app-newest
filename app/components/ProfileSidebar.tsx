@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import Link from "next/link";
 import { track } from "@/lib/analytics";
+import { HOME_CACHE_KEY } from "@/app/components/homeCache";
 
 interface User {
   id: string;
@@ -50,6 +51,8 @@ export default function ProfileSidebar({ open, onClose, onLoginClick, refreshKey
   const [loading, setLoading] = useState(true);
   const [tab, setTab] = useState<"upcoming" | "past">("upcoming");
   const [isLoggedOut, setIsLoggedOut] = useState(false);
+  /** When the bookings were loaded; splits them into Upcoming / Past. */
+  const [now, setNow] = useState(0);
 
   useEffect(() => {
     if (!open) return;
@@ -67,19 +70,25 @@ export default function ProfileSidebar({ open, onClose, onLoginClick, refreshKey
       } else {
         setUser(userData);
         setBookings(Array.isArray(ticketsData) ? ticketsData : []);
+        setNow(Date.now());
       }
       setLoading(false);
     });
   }, [open, refreshKey]);
 
-  const now = new Date();
-  const upcoming = bookings.filter((b) => new Date(b.event.eventDate) >= now);
-  const past = bookings.filter((b) => new Date(b.event.eventDate) < now);
+  // Same rule as the API's home page: a booking moves to Past 36 h after the event starts,
+  // so it stays under Upcoming (with its QR) through the night of the event.
+  const isOver = (b: Booking) => +new Date(b.event.eventDate) + 36 * 3600 * 1000 < now;
+  const upcoming = bookings.filter((b) => !isOver(b));
+  const past = bookings.filter(isOver);
   const activeBookings = tab === "upcoming" ? upcoming : past;
 
   async function handleSignOut() {
     track("signed_out");
     await fetch("/api/auth/logout", { method: "POST" });
+    try {
+      localStorage.removeItem(HOME_CACHE_KEY);
+    } catch {}
     onClose();
     window.location.reload();
   }
@@ -386,7 +395,7 @@ export default function ProfileSidebar({ open, onClose, onLoginClick, refreshKey
                               </Link>
                             ) : (
                               <Link
-                                href={`/events/${booking.event.slug ?? booking.eventId}`}
+                                href={`/tickets/${booking.id}`}
                                 onClick={onClose}
                                 style={{
                                   padding: "6px 12px",
@@ -402,7 +411,7 @@ export default function ProfileSidebar({ open, onClose, onLoginClick, refreshKey
                                   alignItems: "center",
                                 }}
                               >
-                                Buy again
+                                View ticket
                               </Link>
                             )}
                           </div>
