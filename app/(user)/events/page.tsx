@@ -6,6 +6,7 @@ import { track, identify } from "@/lib/analytics";
 import ProfileSidebar from "@/app/components/ProfileSidebar";
 import AuthBottomSheet from "@/app/components/AuthBottomSheet";
 import NotifySheet, { notifyStorageKey } from "@/app/components/NotifySheet";
+import { HOME_CACHE_KEY } from "@/app/components/homeCache";
 
 interface Event {
   id: string;
@@ -241,7 +242,9 @@ function PastEventRow({ set: event, onPlay }: { set: PastSet; onPlay: (set: Past
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img
           src={event.thumbnailUrl}
-          alt={event.title}
+          alt=""
+          loading="lazy"
+          onError={(e) => { e.currentTarget.style.visibility = "hidden"; }}
           style={{
             width: "100%",
             height: "100%",
@@ -387,8 +390,22 @@ export default function EventsPage() {
 
   // `silent` refreshes data in place without swapping the page for skeletons (used after login)
   const load = async ({ silent = false }: { silent?: boolean } = {}) => {
-    if (!silent) setLoading(true);
     setError(null);
+    if (!silent) {
+      // Repeat visit: show what this device saw last time straight away, then refresh in place.
+      let cached: { events?: EventsData; sets?: PastSet[] } | null = null;
+      try {
+        cached = JSON.parse(localStorage.getItem(HOME_CACHE_KEY) ?? "null");
+      } catch {}
+      if (cached?.events) {
+        setEventsData(cached.events);
+        setSets(cached.sets ?? []);
+        silent = true;
+        setLoading(false);
+      } else {
+        setLoading(true);
+      }
+    }
     try {
       const [userRes, eventsRes, setsRes] = await Promise.all([
         fetch("/api/auth/me").catch(() => null),
@@ -400,13 +417,17 @@ export default function EventsPage() {
       const userData = userRes?.ok ? await userRes.json() : null;
       if (userData?.email) identify(userData.email);
       if (!eventsRes.ok) {
-        setError("Failed to load. Please try again.");
+        if (!silent) setError("Failed to load. Please try again.");
         return;
       }
       setUser(userData);
-      setEventsData(await eventsRes.json());
+      const events = (await eventsRes.json()) as EventsData;
+      setEventsData(events);
+      try {
+        localStorage.setItem(HOME_CACHE_KEY, JSON.stringify({ events, sets: setsData?.sets ?? [] }));
+      } catch {}
     } catch {
-      setError("Failed to load. Please try again.");
+      if (!silent) setError("Failed to load. Please try again.");
     } finally {
       setLoading(false);
     }
@@ -787,7 +808,10 @@ export default function EventsPage() {
                   color: "#C8C5CD",
                 }}
               >
-                All sets on YouTube &#x2197;
+                All sets on YouTube
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+                  <path d="M7 17L17 7M8 7h9v9" />
+                </svg>
               </button>
             </div>
           )}
@@ -796,7 +820,7 @@ export default function EventsPage() {
           <footer
             style={{
               marginTop: "48px",
-              padding: "24px 20px 96px",
+              padding: "24px 20px calc(40px + env(safe-area-inset-bottom))",
               borderTop: "1px solid rgba(255,255,255,.12)",
             }}
           >

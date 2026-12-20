@@ -13,7 +13,7 @@ const inputStyle: React.CSSProperties = {
   background: "transparent",
   color: "white",
   fontFamily: "var(--font-dm-sans)",
-  fontSize: "14px",
+  fontSize: "16px" /* under 16px makes iOS zoom in on focus */,
   outline: "none",
   paddingLeft: "20px",
   paddingRight: "20px",

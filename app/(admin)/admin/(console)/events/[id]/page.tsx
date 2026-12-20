@@ -24,6 +24,7 @@ import { ContentTab } from "../../../_components/event/ContentTab";
 import { TicketsTab } from "../../../_components/event/TicketsTab";
 import { FeesTab } from "../../../_components/event/FeesTab";
 import { MediaTab } from "../../../_components/event/MediaTab";
+import { PublishControl } from "../../../_components/event/PublishControl";
 import { BookingsTab } from "../../../_components/event/BookingsTab";
 import { OverviewCards, type Stats } from "../../../_components/event/OverviewTab";
 
@@ -133,11 +134,14 @@ function EventConsole({ eventId }: { eventId: string }) {
               </span>
             </div>
           </div>
+          <div style={{ display: "flex", alignItems: "center", gap: "10px", flexWrap: "wrap" }}>
+          {tabProps && perms.has("events.update") && <PublishControl {...tabProps} />}
           {perms.has("scanner.access") && (
             <Link href={`/admin/events/${eventId}/scan`} className="glass" style={{ ...pillButton, display: "inline-flex", alignItems: "center", textDecoration: "none" }}>
               Open scanner
             </Link>
           )}
+          </div>
         </div>
       )}
 

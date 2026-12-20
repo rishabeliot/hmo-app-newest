@@ -123,3 +123,23 @@ body {
     pointer-events: none;
   } */
 }
+
+/* ── Press feedback ──
+   Phones give no hover, so buttons and links dim the instant they're touched and fade back
+   over 0.2 s on release, the way native iOS buttons do. No movement or scaling.
+   In the base layer so Tailwind utilities on an element still win; inline styles win too. */
+@layer base {
+  button,
+  a,
+  [role="button"] {
+    -webkit-tap-highlight-color: transparent;
+    transition: opacity 0.2s ease-out;
+  }
+  button:not(:disabled):active,
+  a:active,
+  [role="button"]:active {
+    opacity: 0.6;
+    transition: none;
+  }
+}
+

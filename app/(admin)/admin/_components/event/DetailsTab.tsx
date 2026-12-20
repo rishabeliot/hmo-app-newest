@@ -1,8 +1,6 @@
 "use client";
 
-import { useCallback, useState } from "react";
 import { Col, Field, fieldInput, fromLocal, Row, SaveBar, Section, toLocalDate, toLocalDateTime, ToggleRow, useEventDraft } from "../form";
-import { ConfirmDialog } from "../ConfirmDialog";
 import { muted } from "../ui";
 import { useSave } from "./save";
 import type { TabProps } from "./types";
@@ -11,10 +9,8 @@ const slugify = (t: string) =>
   t.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 100) || "event";
 
 /**
- * Details tab. Publishing (decided 2026-12-01): events start as drafts customers can't see.
- * Turning "Published" on asks "Publish this event?" — Yes saves the details and publishes;
- * No leaves it a draft. Turning it off asks before hiding a live event. "Ended" is shown
- * automatically once the event is over.
+ * Details tab: title, slug, about, dates, and "Feature on home page". Publishing is the
+ * master switch in the console header (PublishControl); events start as drafts.
  */
 export function DetailsTab({ event, onSaved, notify }: TabProps) {
   const { draft, set, changed, dirty, reset } = useEventDraft({
@@ -29,8 +25,6 @@ export function DetailsTab({ event, onSaved, notify }: TabProps) {
     endsAt: toLocalDateTime(event.endsAt),
   });
   const { save, saving, error, setError } = useSave(event.id, onSaved, notify);
-  const [confirm, setConfirm] = useState<null | "publish" | "unpublish">(null);
-  const published = event.status !== "draft";
 
   /** The changed fields as an API patch. */
   function buildPatch(): Record<string, unknown> | null {
@@ -53,28 +47,13 @@ export function DetailsTab({ event, onSaved, notify }: TabProps) {
     if (patch) save(patch);
   }
 
-  const onConfirm = useCallback(async () => {
-    const patch = buildPatch();
-    if (!patch) return setConfirm(null);
-    const publishing = confirm === "publish";
-    const ok = await save({ ...patch, status: publishing ? "published" : "draft" }, publishing ? "Published — the event is live" : "Unpublished — hidden from customers");
-    if (ok) setConfirm(null);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [confirm, draft, changed]);
-  const onCancel = useCallback(() => setConfirm(null), []);
 
   return (
     <div>
-      <Section title="Publishing">
-        <ToggleRow
-          label="Published"
-          hint={published ? "Customers can see this event." : "Draft: only the team can see this event."}
-          value={published}
-          onChange={(v) => setConfirm(v ? "publish" : "unpublish")}
-        />
+      <Section title="Home page">
         <ToggleRow
           label="Feature on home page"
-          hint="The big card on the home page. Only one event can be featured; turning this on un-features the current one."
+          hint="Only matters when more than one event is coming up: the featured one gets the big card on the home page (otherwise it's the soonest). Turning this on un-features the current one. Publishing is the switch at the top."
           value={draft.isFeatured}
           onChange={(v) => set("isFeatured", v)}
         />
@@ -134,31 +113,6 @@ export function DetailsTab({ event, onSaved, notify }: TabProps) {
 
       <SaveBar dirty={dirty} saving={saving} error={error} onSave={onSave} onReset={() => { reset(); setError(""); }} />
 
-      <ConfirmDialog
-        open={confirm === "publish"}
-        title="Publish this event?"
-        body={
-          <>
-            Customers will be able to see <strong style={{ color: "#fff" }}>{draft.title || event.title}</strong> and buy tickets
-            {dirty ? ". Your unsaved changes will be saved too." : "."}
-          </>
-        }
-        confirmLabel="Yes, publish"
-        cancelLabel="Not yet"
-        busy={saving}
-        onConfirm={onConfirm}
-        onCancel={onCancel}
-      />
-      <ConfirmDialog
-        open={confirm === "unpublish"}
-        title="Unpublish this event?"
-        body="It will be hidden from customers straight away. People who already bought tickets keep them."
-        confirmLabel="Unpublish"
-        danger
-        busy={saving}
-        onConfirm={onConfirm}
-        onCancel={onCancel}
-      />
     </div>
   );
 }

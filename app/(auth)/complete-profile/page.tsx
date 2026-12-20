@@ -143,7 +143,7 @@ function CompleteProfileForm() {
     backdropFilter: "blur(20px)",
     WebkitBackdropFilter: "blur(20px)",
     fontFamily: "var(--font-dm-sans)",
-    fontSize: "14px",
+    fontSize: "16px" /* under 16px makes iOS zoom in on focus */,
     outline: "none",
     paddingLeft: "20px",
     paddingRight: "20px",
@@ -287,6 +287,7 @@ function CompleteProfileForm() {
                   width: "100%",
                   height: "100%",
                   cursor: "pointer",
+                  fontSize: "16px",
                 }}
               >
                 {COUNTRIES.map((c) => (
@@ -320,7 +321,7 @@ function CompleteProfileForm() {
                 border: "none",
                 color: "#ffffff",
                 fontFamily: "var(--font-dm-sans)",
-                fontSize: "14px",
+                fontSize: "16px",
                 outline: "none",
                 paddingLeft: "12px",
                 height: "100%",

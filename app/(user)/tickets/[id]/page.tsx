@@ -5,6 +5,8 @@ import { useParams, useRouter } from "next/navigation";
 import { track } from "@/lib/analytics";
 import ProfileSidebar from "@/app/components/ProfileSidebar";
 import AuthBottomSheet from "@/app/components/AuthBottomSheet";
+import VenueRow from "@/app/components/VenueRow";
+import { Toast, useToast } from "@/app/components/Toast";
 
 interface TicketData {
   id: string;
@@ -22,6 +24,7 @@ interface TicketData {
     eventDate: string;
     venue: string | null;
     location: string | null;
+    address?: string | null;
     backgroundImageUrl: string | null;
     /** Landscape poster (3120×1200) from admin → Posters. */
     ticketVisualUrl?: string | null;
@@ -59,6 +62,7 @@ export default function TicketConfirmationPage() {
   const [showQr, setShowQr] = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [authSheetOpen, setAuthSheetOpen] = useState(false);
+  const { message: toastMessage, visible: toastVisible, showToast } = useToast();
 
   useEffect(() => {
     fetch(`/api/tickets/${id}`)
@@ -118,7 +122,7 @@ export default function TicketConfirmationPage() {
 
   return (
     <>
-      <main className="min-h-dvh" style={{ backgroundColor: "#0A090C", paddingBottom: "24px" }}>
+      <main className="min-h-dvh" style={{ backgroundColor: "#0A090C", paddingBottom: "calc(96px + env(safe-area-inset-bottom))" }}>
         {/* Poster: the landscape poster (2.6:1); falls back to the portrait one cropped */}
         {(event?.ticketVisualUrl || event?.backgroundImageUrl) && (
           <div style={{ position: "relative" }}>
@@ -333,52 +337,31 @@ export default function TicketConfirmationPage() {
             </div>
           </div>
 
-          {/* Event details grid */}
-          <div
-            style={{
-              display: "grid",
-              gridTemplateColumns: "1fr 1fr",
-              gap: "0",
-              marginBottom: "16px",
-            }}
-          >
-            <div style={{ padding: "12px 0", borderBottom: "1px solid rgba(255,255,255,.12)" }}>
+          {/* Event details: event, then date | doors, then the venue row (same as the event page) */}
+          <div style={{ display: "grid", gridTemplateColumns: "minmax(0,1fr) minmax(0,1fr)", marginBottom: "16px", borderTop: "1px solid rgba(255,255,255,.12)" }}>
+            <div style={{ gridColumn: "1 / -1", padding: "12px 0", borderBottom: "1px solid rgba(255,255,255,.12)" }}>
               <p style={detailLabel}>Event</p>
               <p style={detailValue}>{event?.title ?? "\u2014"}</p>
             </div>
-            <div style={{ padding: "12px 0", borderBottom: "1px solid rgba(255,255,255,.12)" }}>
-              <p style={detailLabel}>Date &middot; Doors</p>
-              <p style={detailValue}>
-                {event ? `${formatDate(event.eventDate)} \u00B7 ${formatTime(event.eventDate, event.timeDisplay)}` : "\u2014"}
-              </p>
+            <div style={{ padding: "12px 12px 12px 0", borderBottom: "1px solid rgba(255,255,255,.12)" }}>
+              <p style={detailLabel}>Date</p>
+              <p style={detailValue}>{event ? formatDate(event.eventDate) : "\u2014"}</p>
             </div>
-          </div>
-
-          {/* Venue row — full width */}
-          <div style={{ padding: "12px 0 16px", borderBottom: "1px solid rgba(255,255,255,.12)", marginBottom: "16px" }}>
-            <p style={detailLabel}>Venue</p>
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-              <p style={detailValue}>
-                {[event?.venue, event?.location].filter(Boolean).join(", ") || "\u2014"}
-              </p>
-              {event?.mapsUrl && (
-                <a
-                  href={event.mapsUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  style={{
-                    fontFamily: "var(--font-dm-sans)",
-                    fontSize: "14px",
-                    fontWeight: 400,
-                    color: "#F2F0F3",
-                    textDecoration: "none",
-                    flexShrink: 0,
-                  }}
-                >
-                  Open in Maps &#x2197;
-                </a>
-              )}
+            <div style={{ padding: "12px 0 12px 16px", borderBottom: "1px solid rgba(255,255,255,.12)", borderLeft: "1px solid rgba(255,255,255,.12)" }}>
+              <p style={detailLabel}>Doors</p>
+              <p style={detailValue}>{event ? formatTime(event.eventDate, event.timeDisplay) : "\u2014"}</p>
             </div>
+            {event && (
+              <div style={{ gridColumn: "1 / -1" }}>
+                <VenueRow
+                  venue={[event.venue, event.location].filter(Boolean).join(", ")}
+                  address={event.address}
+                  mapsUrl={event.mapsUrl}
+                  eventId={ticket.eventId}
+                  onMessage={showToast}
+                />
+              </div>
+            )}
           </div>
 
           {/* WhatsApp/email note */}
@@ -435,6 +418,8 @@ export default function TicketConfirmationPage() {
         }}
       />
 
+      <Toast message={toastMessage} visible={toastVisible} />
+
       {/* QR fullscreen overlay */}
       {showQr && (
         <div
@@ -480,8 +465,9 @@ const detailLabel: React.CSSProperties = {
 
 const detailValue: React.CSSProperties = {
   fontFamily: "var(--font-dm-sans)",
-  fontSize: "16px",
-  fontWeight: 700,
+  fontSize: "15px",
+  fontWeight: 600,
+  lineHeight: 1.35,
   color: "#F2F0F3",
   margin: 0,
 };
